@@ -10,7 +10,6 @@ import org.bukkit.plugin.Plugin;
 import net.milkbowl.vault.economy.EconomyResponse;
 import net.milkbowl.vault.economy.OptimizedEconomy;
 import net.milkbowl.vault.economy.VaultLoanAPI;
-import net.milkbowl.vault.economy.VaultLoanAPI.LoanDetails;
 
 /**
  * Service encapsulating credit score computations and loan creation/repayment workflows.

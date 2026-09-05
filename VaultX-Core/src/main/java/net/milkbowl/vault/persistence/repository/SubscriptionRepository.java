@@ -21,10 +21,16 @@ public class SubscriptionRepository {
     }
 
     public void saveSubscription(SubscriptionRecord sub) {
-        String query = dbManager.isMySQL()
-                ? "INSERT INTO player_subscriptions (id, subscriber, target_type, target, amount, currency, interval_hours, last_billing, next_billing, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
-                  "ON DUPLICATE KEY UPDATE amount = ?, currency = ?, interval_hours = ?, last_billing = ?, next_billing = ?, status = ?"
-                : "INSERT OR REPLACE INTO player_subscriptions (id, subscriber, target_type, target, amount, currency, interval_hours, last_billing, next_billing, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        String query;
+        if (dbManager.isMySQL()) {
+            query = "INSERT INTO player_subscriptions (id, subscriber, target_type, target, amount, currency, interval_hours, last_billing, next_billing, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+                    "ON DUPLICATE KEY UPDATE amount = ?, currency = ?, interval_hours = ?, last_billing = ?, next_billing = ?, status = ?";
+        } else if (dbManager.isPostgreSQL()) {
+            query = "INSERT INTO player_subscriptions (id, subscriber, target_type, target, amount, currency, interval_hours, last_billing, next_billing, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+                    "ON CONFLICT(id) DO UPDATE SET amount = excluded.amount, currency = excluded.currency, interval_hours = excluded.interval_hours, last_billing = excluded.last_billing, next_billing = excluded.next_billing, status = excluded.status";
+        } else {
+            query = "INSERT OR REPLACE INTO player_subscriptions (id, subscriber, target_type, target, amount, currency, interval_hours, last_billing, next_billing, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        }
         dbManager.executeDatabaseOperation(conn -> {
             try (PreparedStatement pstmt = conn.prepareStatement(query)) {
                 pstmt.setString(1, sub.id);

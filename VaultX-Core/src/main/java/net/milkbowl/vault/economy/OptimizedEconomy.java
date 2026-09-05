@@ -1,15 +1,11 @@
 package net.milkbowl.vault.economy;
 
 import java.util.Map;
-import java.util.HashMap;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-import net.milkbowl.vault.economy.events.VaultTransactionEvent;
 import net.milkbowl.vault.economy.events.VaultTransactionEvent.TransactionType;
-import net.milkbowl.vault.economy.events.VaultPreTransactionEvent;
 import net.milkbowl.vault.economy.service.BalanceCacheManager;
 import net.milkbowl.vault.economy.service.BankCheckService;
 import net.milkbowl.vault.economy.service.BankEconomyService;
@@ -29,13 +25,7 @@ import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 
-import net.milkbowl.vault.Vault;
-import net.milkbowl.vault.redis.LocalFailoverManager;
-import net.milkbowl.vault.redis.VaultRedisManager;
-import net.milkbowl.vault.util.FoliaScheduler;
-import net.milkbowl.vault.util.StripedLock;
 import net.milkbowl.vault.util.UUIDCache;
-import net.milkbowl.vault.util.VaultXVisuals;
 
 /**
  * Enterprise-grade high performance decorator wrapper for Vault Economy providers.

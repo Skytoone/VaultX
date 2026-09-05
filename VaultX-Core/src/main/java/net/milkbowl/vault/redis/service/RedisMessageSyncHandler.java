@@ -55,6 +55,7 @@ public class RedisMessageSyncHandler {
     }
 
     private void processBankMemberUpdate(String[] parts) {
+        if (parts == null || parts.length < 5) return;
         try {
             String bankName = parts[2];
             UUID uuid = UUID.fromString(parts[3]);

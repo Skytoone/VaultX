@@ -117,7 +117,7 @@ public class TransactionFirewall implements VaultFirewallAPI {
     private void saveFrozenPlayers() {
         final List<String> list = new ArrayList<>();
         for (UUID uuid : frozenPlayers) {
-            list.add(uuid.toString());
+            list.add(net.milkbowl.vault.util.UUIDCache.stringify(uuid));
         }
         net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
             synchronized (configLock) {
@@ -153,14 +153,16 @@ public class TransactionFirewall implements VaultFirewallAPI {
         
         freezePlayerLocal(player.getUniqueId(), reason);
 
-        net.milkbowl.vault.redis.VaultRedisManager redis = net.milkbowl.vault.redis.VaultRedisManager.getInstance();
-        if (redis != null) {
-            redis.freezePlayerInRedis(player.getUniqueId(), reason);
-        }
-        net.milkbowl.vault.redis.VaultPostgresManager postgres = net.milkbowl.vault.redis.VaultPostgresManager.getInstance();
-        if (postgres != null) {
-            postgres.freezePlayer(player.getUniqueId(), reason);
-        }
+        net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
+            net.milkbowl.vault.redis.VaultRedisManager redis = net.milkbowl.vault.redis.VaultRedisManager.getInstance();
+            if (redis != null) {
+                redis.freezePlayerInRedis(player.getUniqueId(), reason);
+            }
+            net.milkbowl.vault.redis.VaultPostgresManager postgres = net.milkbowl.vault.redis.VaultPostgresManager.getInstance();
+            if (postgres != null) {
+                postgres.freezePlayer(player.getUniqueId(), reason);
+            }
+        });
     }
 
     public void freezePlayerLocal(UUID uuid, String reason) {
@@ -177,7 +179,7 @@ public class TransactionFirewall implements VaultFirewallAPI {
         saveFrozenPlayers();
         
         String name = net.milkbowl.vault.util.UUIDCache.getName(uuid);
-        if (name == null) name = uuid.toString();
+        if (name == null) name = net.milkbowl.vault.util.UUIDCache.stringify(uuid);
         String msg = net.milkbowl.vault.Vault.getMessage("firewall.admin-notify-frozen", "&c&l[VaultX Security] &cPlayer &e%player% &chas been frozen! Reason: &7%reason%")
                 .replace("%player%", name)
                 .replace("%reason%", reason);
@@ -208,7 +210,7 @@ public class TransactionFirewall implements VaultFirewallAPI {
         
         OfflinePlayer op = Bukkit.getOfflinePlayer(uuid);
         String name = net.milkbowl.vault.util.UUIDCache.getName(uuid);
-        if (name == null) name = uuid.toString();
+        if (name == null) name = net.milkbowl.vault.util.UUIDCache.stringify(uuid);
         String msg = net.milkbowl.vault.Vault.getMessage("firewall.admin-notify-unfrozen", "&a&l[VaultX Security] &aPlayer &e%player% &ahas been unfrozen.")
                 .replace("%player%", name);
         Bukkit.getConsoleSender().sendMessage(msg);
@@ -318,10 +320,11 @@ public class TransactionFirewall implements VaultFirewallAPI {
                 try {
                     if (auditLogFile.exists() && auditLogFile.length() > 10 * 1024 * 1024L) {
                         File oldFile = new File(auditLogFile.getParentFile(), "security_audit.log.old");
-                        if (oldFile.exists()) {
-                            oldFile.delete();
+                        try {
+                            java.nio.file.Files.move(auditLogFile.toPath(), oldFile.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                        } catch (IOException e) {
+                            plugin.getLogger().warning("[Vault Security] Failed to rotate security audit log: " + e.getMessage());
                         }
-                        auditLogFile.renameTo(oldFile);
                     }
                     if (!auditLogFile.exists()) {
                         auditLogFile.createNewFile();

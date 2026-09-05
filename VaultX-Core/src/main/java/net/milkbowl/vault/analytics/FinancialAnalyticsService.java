@@ -79,7 +79,10 @@ public class FinancialAnalyticsService {
                 " WHERE timestamp >= ? " +
                 " GROUP BY day_start, currency, category";
 
-        String replaceQuery = "REPLACE INTO daily_analytics (day_timestamp, currency, category, amount_created, amount_destroyed) VALUES (?, ?, ?, ?, ?)";
+        String replaceQuery = dbManager.isPostgreSQL() ?
+                "INSERT INTO daily_analytics (day_timestamp, currency, category, amount_created, amount_destroyed) VALUES (?, ?, ?, ?, ?) ON CONFLICT (day_timestamp, currency, category) DO UPDATE SET amount_created = EXCLUDED.amount_created, amount_destroyed = EXCLUDED.amount_destroyed" :
+                (dbManager.isMySQL() ? "INSERT INTO daily_analytics (day_timestamp, currency, category, amount_created, amount_destroyed) VALUES (?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE amount_created = VALUES(amount_created), amount_destroyed = VALUES(amount_destroyed)" :
+                        "REPLACE INTO daily_analytics (day_timestamp, currency, category, amount_created, amount_destroyed) VALUES (?, ?, ?, ?, ?)");
 
         dbManager.executeDatabaseOperation(conn -> {
             try (PreparedStatement pstmt = conn.prepareStatement(query)) {

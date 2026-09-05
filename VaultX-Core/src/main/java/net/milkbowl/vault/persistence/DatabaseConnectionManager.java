@@ -37,6 +37,8 @@ public class DatabaseConnectionManager {
         this.isMySQL = "mysql".equals(storageType) || "mariadb".equals(storageType);
         this.isPostgreSQL = "postgresql".equals(storageType) || "postgres".equals(storageType);
 
+        int maxPoolSize = Math.max(2, plugin.getConfig().getInt("storage.pool-size", MAX_POOL_SIZE));
+
         if (isMySQL) {
             this.dbFile = null;
             String host = plugin.getConfig().getString("storage.mysql.host", "127.0.0.1");
@@ -45,6 +47,9 @@ public class DatabaseConnectionManager {
             this.dbUser = plugin.getConfig().getString("storage.mysql.username", "root");
             this.dbPass = plugin.getConfig().getString("storage.mysql.password", "");
             String props = plugin.getConfig().getString("storage.mysql.properties", "?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true");
+            if (!props.isEmpty() && !props.startsWith("?") && !props.startsWith("&")) {
+                props = "?" + props;
+            }
 
             boolean hasMariaDBDriver = hasClass("org.mariadb.jdbc.Driver");
             String protocol = ("mariadb".equals(storageType) && hasMariaDBDriver) ? "mariadb" : "mysql";
@@ -56,9 +61,9 @@ public class DatabaseConnectionManager {
             config.setJdbcUrl(jdbcUrl);
             config.setUsername(dbUser);
             config.setPassword(dbPass);
-            config.setMaximumPoolSize(MAX_POOL_SIZE);
-            config.setMinimumIdle(Math.max(2, MAX_POOL_SIZE / 4));
-            config.setConnectionTimeout(2000);
+            config.setMaximumPoolSize(maxPoolSize);
+            config.setMinimumIdle(Math.max(2, maxPoolSize / 4));
+            config.setConnectionTimeout(5000);
 
             config.addDataSourceProperty("cachePrepStmts", "true");
             config.addDataSourceProperty("prepStmtCacheSize", "250");
@@ -75,20 +80,16 @@ public class DatabaseConnectionManager {
             this.dbPass = plugin.getConfig().getString("storage.postgresql.password", "");
             String props = plugin.getConfig().getString("storage.postgresql.properties", "");
 
-            this.jdbcUrl = "jdbc:postgresql://" + host + ":" + port + "/" + db + (props.isEmpty() ? "" : "?" + props);
+            this.jdbcUrl = "jdbc:postgresql://" + host + ":" + port + "/" + db + (props.isEmpty() ? "" : (props.startsWith("?") ? props : "?" + props));
             registerDriver("postgresql");
 
             HikariConfig config = new HikariConfig();
             config.setJdbcUrl(jdbcUrl);
             config.setUsername(dbUser);
             config.setPassword(dbPass);
-            config.setMaximumPoolSize(MAX_POOL_SIZE);
-            config.setMinimumIdle(Math.max(2, MAX_POOL_SIZE / 4));
-            config.setConnectionTimeout(2000);
-
-            config.addDataSourceProperty("cachePrepStmts", "true");
-            config.addDataSourceProperty("prepStmtCacheSize", "250");
-            config.addDataSourceProperty("prepStmtCacheSqlLimit", "2048");
+            config.setMaximumPoolSize(maxPoolSize);
+            config.setMinimumIdle(Math.max(2, maxPoolSize / 4));
+            config.setConnectionTimeout(5000);
 
             this.dataSource = new HikariDataSource(config);
         } else {
@@ -104,10 +105,11 @@ public class DatabaseConnectionManager {
             HikariConfig config = new HikariConfig();
             config.setJdbcUrl(jdbcUrl);
             config.setPoolName("VaultX-SQLite-Pool");
-            config.setMaximumPoolSize(MAX_POOL_SIZE);
-            config.setMinimumIdle(Math.max(2, MAX_POOL_SIZE / 4));
-            config.setConnectionTimeout(2000);
-            config.setConnectionInitSql("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;");
+            config.setMaximumPoolSize(2);
+            config.setMinimumIdle(1);
+            config.setConnectionTimeout(5000);
+            config.setConnectionInitSql("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;");
+            config.addDataSourceProperty("busy_timeout", "5000");
 
             this.dataSource = new HikariDataSource(config);
         }
@@ -160,26 +162,12 @@ public class DatabaseConnectionManager {
         return dataSource.getConnection();
     }
 
-    public void executeDatabaseOperation(DbConsumer operation, String errorMessage) {
-        if (isMySQL) {
-            try (Connection conn = acquireConnection()) {
-                operation.accept(conn);
-            } catch (SQLException e) {
-                plugin.getLogger().severe("[Vault Failover] " + errorMessage + ": " + e.getMessage());
-            }
-        } else {
-            synchronized (writeLock) {
-                try (Connection conn = acquireConnection()) {
-                    operation.accept(conn);
-                } catch (SQLException e) {
-                    plugin.getLogger().severe("[Vault Failover] " + errorMessage + ": " + e.getMessage());
-                }
-            }
-        }
+    public boolean executeDatabaseOperation(DbConsumer operation, String errorMessage) {
+        return executeDatabaseOperationChecked(operation, errorMessage);
     }
 
     public boolean executeDatabaseOperationChecked(DbConsumer operation, String errorMessage) {
-        if (isMySQL) {
+        if (isMySQL || isPostgreSQL) {
             try (Connection conn = acquireConnection()) {
                 operation.accept(conn);
                 return true;

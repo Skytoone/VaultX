@@ -10,9 +10,7 @@ import org.bukkit.plugin.Plugin;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -61,8 +59,8 @@ public class AccountRepository {
                 : "INSERT INTO custom_currency_balances (uuid, currency, balance, last_updated) VALUES (?, ?, ?, ?) ON CONFLICT(uuid, currency) DO UPDATE SET balance = excluded.balance, last_updated = excluded.last_updated";
         dbManager.executeDatabaseOperation(conn -> {
             try (PreparedStatement pstmt = conn.prepareStatement(query)) {
-                pstmt.setString(1, uuid.toString());
-                pstmt.setString(2, currency.toLowerCase());
+                pstmt.setString(1, UUIDCache.stringify(uuid));
+                pstmt.setString(2, currency != null ? currency.toLowerCase() : "default");
                 pstmt.setDouble(3, balance);
                 pstmt.setLong(4, timestamp);
                 pstmt.executeUpdate();
@@ -74,8 +72,8 @@ public class AccountRepository {
         String query = "SELECT last_updated FROM custom_currency_balances WHERE uuid = ? AND currency = ?";
         return dbManager.executeDatabaseQuery(conn -> {
             try (PreparedStatement pstmt = conn.prepareStatement(query)) {
-                pstmt.setString(1, uuid.toString());
-                pstmt.setString(2, currency.toLowerCase());
+                pstmt.setString(1, UUIDCache.stringify(uuid));
+                pstmt.setString(2, currency != null ? currency.toLowerCase() : "default");
                 try (ResultSet rs = pstmt.executeQuery()) {
                     if (rs.next()) {
                         return rs.getLong("last_updated");
@@ -90,8 +88,8 @@ public class AccountRepository {
         String query = "SELECT balance FROM custom_currency_balances WHERE uuid = ? AND currency = ?";
         return dbManager.executeDatabaseQuery(conn -> {
             try (PreparedStatement pstmt = conn.prepareStatement(query)) {
-                pstmt.setString(1, uuid.toString());
-                pstmt.setString(2, currency.toLowerCase());
+                pstmt.setString(1, UUIDCache.stringify(uuid));
+                pstmt.setString(2, currency != null ? currency.toLowerCase() : "default");
                 try (ResultSet rs = pstmt.executeQuery()) {
                     if (rs.next()) {
                         return rs.getDouble("balance");
@@ -111,7 +109,7 @@ public class AccountRepository {
             dbManager.executeDatabaseOperation(conn -> {
                 try (PreparedStatement pstmt = conn.prepareStatement(query)) {
                     pstmt.setString(1, name.toLowerCase());
-                    pstmt.setString(2, uuid.toString());
+                    pstmt.setString(2, UUIDCache.stringify(uuid));
                     pstmt.setLong(3, System.currentTimeMillis());
                     pstmt.executeUpdate();
                 }
@@ -154,7 +152,7 @@ public class AccountRepository {
         String query = "SELECT name FROM local_uuid_cache WHERE uuid = ?";
         return dbManager.executeDatabaseQuery(conn -> {
             try (PreparedStatement pstmt = conn.prepareStatement(query)) {
-                pstmt.setString(1, uuid.toString());
+                pstmt.setString(1, UUIDCache.stringify(uuid));
                 try (ResultSet rs = pstmt.executeQuery()) {
                     if (rs.next()) {
                         return rs.getString("name");
@@ -317,6 +315,11 @@ public class AccountRepository {
         if (cached != null && (now - cached.timestamp) < 10000L) {
             return cached.entries;
         }
+
+        if (localLeaderboardCache.size() > 50) {
+            localLeaderboardCache.entrySet().removeIf(entry -> (now - entry.getValue().timestamp) > 60000L);
+        }
+
         String query = "SELECT c.uuid, c.balance, u.name FROM custom_currency_balances c LEFT JOIN local_uuid_cache u ON c.uuid = u.uuid WHERE c.currency = ? AND c.balance > 0 ORDER BY c.balance DESC LIMIT ?";
         List<VaultRedisManager.LeaderboardEntry> result = dbManager.executeDatabaseQuery(conn -> {
             List<VaultRedisManager.LeaderboardEntry> list = new ArrayList<>();
@@ -377,12 +380,13 @@ public class AccountRepository {
 
     public int getPlayerRank(UUID uuid, String currency) {
         if (uuid == null) return -1;
-        String query = "SELECT COUNT(*) + 1 AS rank FROM custom_currency_balances WHERE LOWER(currency) = LOWER(?) AND balance > (SELECT balance FROM custom_currency_balances WHERE uuid = ? AND LOWER(currency) = LOWER(?))";
+        String targetCurrency = (currency == null ? "default" : currency).toLowerCase();
+        String query = "SELECT COUNT(*) + 1 AS rank FROM custom_currency_balances WHERE currency = ? AND balance > (SELECT balance FROM custom_currency_balances WHERE uuid = ? AND currency = ?)";
         return dbManager.executeDatabaseQuery(conn -> {
             try (PreparedStatement pstmt = conn.prepareStatement(query)) {
-                pstmt.setString(1, currency == null ? "default" : currency);
+                pstmt.setString(1, targetCurrency);
                 pstmt.setString(2, uuid.toString());
-                pstmt.setString(3, currency == null ? "default" : currency);
+                pstmt.setString(3, targetCurrency);
                 try (ResultSet rs = pstmt.executeQuery()) {
                     if (rs.next()) {
                         return rs.getInt("rank");

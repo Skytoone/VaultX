@@ -123,16 +123,19 @@ public class Vault extends JavaPlugin {
         return serviceRegistry.getBatchTransactionService();
     }
 
+    private static OptimizedEconomy getPrimaryEconomy() {
+        java.util.List<OptimizedEconomy> economies = serviceRegistry.getWrappedEconomies();
+        return (economies != null && !economies.isEmpty()) ? economies.get(0) : null;
+    }
+
     public static net.milkbowl.vault.economy.VaultFormatAPI getFormatAPI() {
-        return !serviceRegistry.getWrappedEconomies().isEmpty()
-                ? serviceRegistry.getWrappedEconomies().get(0).getCurrencyService()
-                : null;
+        OptimizedEconomy primary = getPrimaryEconomy();
+        return primary != null ? primary.getCurrencyService() : null;
     }
 
     public static net.milkbowl.vault.economy.VaultMailboxAPI getMailboxAPI() {
-        return !serviceRegistry.getWrappedEconomies().isEmpty()
-                ? serviceRegistry.getWrappedEconomies().get(0).getMailboxService()
-                : null;
+        OptimizedEconomy primary = getPrimaryEconomy();
+        return primary != null ? primary.getMailboxService() : null;
     }
 
     public static net.milkbowl.vault.economy.VaultEscrowAPI getEscrowAPI() {
@@ -152,9 +155,8 @@ public class Vault extends JavaPlugin {
     }
 
     public static net.milkbowl.vault.economy.VaultBoosterAPI getBoosterAPI() {
-        return !serviceRegistry.getWrappedEconomies().isEmpty()
-                ? serviceRegistry.getWrappedEconomies().get(0).getBoosterService()
-                : null;
+        OptimizedEconomy primary = getPrimaryEconomy();
+        return primary != null ? primary.getBoosterService() : null;
     }
 
     public static net.milkbowl.vault.economy.VaultAnalyticsAPI getAnalyticsAPI() {
@@ -162,15 +164,13 @@ public class Vault extends JavaPlugin {
     }
 
     public static net.milkbowl.vault.economy.VaultCurrencyRegistry getCurrencyRegistry() {
-        return !serviceRegistry.getWrappedEconomies().isEmpty()
-                ? serviceRegistry.getWrappedEconomies().get(0).getCurrencyService()
-                : null;
+        OptimizedEconomy primary = getPrimaryEconomy();
+        return primary != null ? primary.getCurrencyService() : null;
     }
 
     public static net.milkbowl.vault.economy.VaultSnapshotAPI getSnapshotAPI() {
-        return !serviceRegistry.getWrappedEconomies().isEmpty()
-                ? serviceRegistry.getWrappedEconomies().get(0).getAdvancedBankingService()
-                : null;
+        OptimizedEconomy primary = getPrimaryEconomy();
+        return primary != null ? primary.getAdvancedBankingService() : null;
     }
 
     public static net.milkbowl.vault.economy.VaultAuditAPI getAuditAPI() {
@@ -178,57 +178,48 @@ public class Vault extends JavaPlugin {
     }
 
     public static net.milkbowl.vault.economy.CryptoManager getCryptoManager() {
-        return !serviceRegistry.getWrappedEconomies().isEmpty()
-                ? serviceRegistry.getWrappedEconomies().get(0).getCryptoManager()
-                : null;
+        OptimizedEconomy primary = getPrimaryEconomy();
+        return primary != null ? primary.getCryptoManager() : null;
     }
 
     public static net.milkbowl.vault.economy.AuctionManager getAuctionManager() {
-        return !serviceRegistry.getWrappedEconomies().isEmpty()
-                ? serviceRegistry.getWrappedEconomies().get(0).getAuctionManager()
-                : null;
+        OptimizedEconomy primary = getPrimaryEconomy();
+        return primary != null ? primary.getAuctionManager() : null;
     }
 
     public static net.milkbowl.vault.economy.StakingManager getStakingManager() {
-        return !serviceRegistry.getWrappedEconomies().isEmpty()
-                ? serviceRegistry.getWrappedEconomies().get(0).getStakingManager()
-                : null;
+        OptimizedEconomy primary = getPrimaryEconomy();
+        return primary != null ? primary.getStakingManager() : null;
     }
 
     public static net.milkbowl.vault.economy.CreditManager getCreditManager() {
-        return !serviceRegistry.getWrappedEconomies().isEmpty()
-                ? serviceRegistry.getWrappedEconomies().get(0).getCreditManager()
-                : null;
+        OptimizedEconomy primary = getPrimaryEconomy();
+        return primary != null ? primary.getCreditManager() : null;
     }
 
     public static net.milkbowl.vault.economy.VaultMultiSigAPI getMultiSigAPI() {
-        return !serviceRegistry.getWrappedEconomies().isEmpty()
-                ? serviceRegistry.getWrappedEconomies().get(0).getAdvancedBankingService()
-                : null;
+        OptimizedEconomy primary = getPrimaryEconomy();
+        return primary != null ? primary.getAdvancedBankingService() : null;
     }
 
     public static net.milkbowl.vault.economy.VaultAMMExchangeAPI getAMMExchangeAPI() {
-        return !serviceRegistry.getWrappedEconomies().isEmpty()
-                ? serviceRegistry.getWrappedEconomies().get(0).getAdvancedBankingService()
-                : null;
+        OptimizedEconomy primary = getPrimaryEconomy();
+        return primary != null ? primary.getAdvancedBankingService() : null;
     }
 
     public static net.milkbowl.vault.economy.VaultSmartContractAPI getSmartContractAPI() {
-        return !serviceRegistry.getWrappedEconomies().isEmpty()
-                ? serviceRegistry.getWrappedEconomies().get(0).getAdvancedBankingService()
-                : null;
+        OptimizedEconomy primary = getPrimaryEconomy();
+        return primary != null ? primary.getAdvancedBankingService() : null;
     }
 
     public static net.milkbowl.vault.economy.VaultStandingOrderAPI getStandingOrderAPI() {
-        return !serviceRegistry.getWrappedEconomies().isEmpty()
-                ? serviceRegistry.getWrappedEconomies().get(0).getAdvancedBankingService()
-                : null;
+        OptimizedEconomy primary = getPrimaryEconomy();
+        return primary != null ? primary.getAdvancedBankingService() : null;
     }
 
     public static net.milkbowl.vault.economy.VaultCashbackLoyaltyAPI getCashbackLoyaltyAPI() {
-        return !serviceRegistry.getWrappedEconomies().isEmpty()
-                ? serviceRegistry.getWrappedEconomies().get(0).getAdvancedBankingService()
-                : null;
+        OptimizedEconomy primary = getPrimaryEconomy();
+        return primary != null ? primary.getAdvancedBankingService() : null;
     }
 
     @Override

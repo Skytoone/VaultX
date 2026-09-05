@@ -98,9 +98,14 @@ public class FailoverStorageRepository {
     }
 
     public void saveSetting(String key, String value) {
-        String query = dbManager.isMySQL()
-                ? "INSERT INTO economic_settings (key_name, val) VALUES (?, ?) ON DUPLICATE KEY UPDATE val = ?"
-                : "INSERT OR REPLACE INTO economic_settings (key_name, val) VALUES (?, ?)";
+        String query;
+        if (dbManager.isMySQL()) {
+            query = "INSERT INTO economic_settings (key_name, val) VALUES (?, ?) ON DUPLICATE KEY UPDATE val = ?";
+        } else if (dbManager.isPostgreSQL()) {
+            query = "INSERT INTO economic_settings (key_name, val) VALUES (?, ?) ON CONFLICT(key_name) DO UPDATE SET val = excluded.val";
+        } else {
+            query = "INSERT OR REPLACE INTO economic_settings (key_name, val) VALUES (?, ?)";
+        }
         dbManager.executeDatabaseOperation(conn -> {
             try (java.sql.PreparedStatement pstmt = conn.prepareStatement(query)) {
                 pstmt.setString(1, key);
@@ -129,9 +134,10 @@ public class FailoverStorageRepository {
     }
 
     public void saveExchangeRate(String currency, double rate) {
-        String query = dbManager.isMySQL()
-                ? "REPLACE INTO exchange_rates (currency, rate, last_updated) VALUES (?, ?, ?)"
-                : "REPLACE INTO exchange_rates (currency, rate, last_updated) VALUES (?, ?, ?)";
+        String query = dbManager.isPostgreSQL() ?
+                "INSERT INTO exchange_rates (currency, rate, last_updated) VALUES (?, ?, ?) ON CONFLICT (currency) DO UPDATE SET rate = EXCLUDED.rate, last_updated = EXCLUDED.last_updated" :
+                (dbManager.isMySQL() ? "INSERT INTO exchange_rates (currency, rate, last_updated) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE rate = VALUES(rate), last_updated = VALUES(last_updated)" :
+                        "REPLACE INTO exchange_rates (currency, rate, last_updated) VALUES (?, ?, ?)");
         dbManager.executeDatabaseOperation(conn -> {
             try (java.sql.PreparedStatement pstmt = conn.prepareStatement(query)) {
                 pstmt.setString(1, currency.toLowerCase());
@@ -219,9 +225,14 @@ public class FailoverStorageRepository {
 
     public void updatePlayerStockShares(UUID uuid, String commodity, double shares) {
         net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
-            String query = dbManager.isMySQL()
-                    ? "INSERT INTO player_stocks (uuid, commodity, shares) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE shares = ?"
-                    : "INSERT OR REPLACE INTO player_stocks (uuid, commodity, shares) VALUES (?, ?, ?)";
+            String query;
+            if (dbManager.isMySQL()) {
+                query = "INSERT INTO player_stocks (uuid, commodity, shares) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE shares = ?";
+            } else if (dbManager.isPostgreSQL()) {
+                query = "INSERT INTO player_stocks (uuid, commodity, shares) VALUES (?, ?, ?) ON CONFLICT(uuid, commodity) DO UPDATE SET shares = excluded.shares";
+            } else {
+                query = "INSERT OR REPLACE INTO player_stocks (uuid, commodity, shares) VALUES (?, ?, ?)";
+            }
             dbManager.executeDatabaseOperation(conn -> {
                 try (java.sql.PreparedStatement pstmt = conn.prepareStatement(query)) {
                     pstmt.setString(1, uuid.toString());
@@ -268,9 +279,14 @@ public class FailoverStorageRepository {
     }
 
     public void updateCommodityPrice(String commodity, double price) {
-        String query = dbManager.isMySQL()
-                ? "INSERT INTO commodity_prices (commodity, price, last_updated) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE price = ?, last_updated = ?"
-                : "INSERT OR REPLACE INTO commodity_prices (commodity, price, last_updated) VALUES (?, ?, ?)";
+        String query;
+        if (dbManager.isMySQL()) {
+            query = "INSERT INTO commodity_prices (commodity, price, last_updated) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE price = ?, last_updated = ?";
+        } else if (dbManager.isPostgreSQL()) {
+            query = "INSERT INTO commodity_prices (commodity, price, last_updated) VALUES (?, ?, ?) ON CONFLICT(commodity) DO UPDATE SET price = excluded.price, last_updated = excluded.last_updated";
+        } else {
+            query = "INSERT OR REPLACE INTO commodity_prices (commodity, price, last_updated) VALUES (?, ?, ?)";
+        }
         long now = System.currentTimeMillis();
         dbManager.executeDatabaseOperation(conn -> {
             try (java.sql.PreparedStatement pstmt = conn.prepareStatement(query)) {

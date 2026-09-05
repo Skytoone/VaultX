@@ -12,7 +12,6 @@ import org.bukkit.OfflinePlayer;
 import org.bukkit.plugin.Plugin;
 
 import net.milkbowl.vault.economy.VaultMilestoneAPI;
-import net.milkbowl.vault.economy.VaultMilestoneAPI.Milestone;
 import net.milkbowl.vault.economy.events.VaultMilestoneReachedEvent;
 
 /**

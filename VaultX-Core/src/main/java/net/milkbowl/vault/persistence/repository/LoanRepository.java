@@ -125,9 +125,14 @@ public class LoanRepository {
 
     public void updatePlayerDebt(UUID uuid, double amount) {
         net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
-            String query = dbManager.isMySQL()
-                    ? "INSERT INTO player_debts (uuid, amount) VALUES (?, ?) ON DUPLICATE KEY UPDATE amount = ?"
-                    : "INSERT OR REPLACE INTO player_debts (uuid, amount) VALUES (?, ?)";
+            String query;
+            if (dbManager.isMySQL()) {
+                query = "INSERT INTO player_debts (uuid, amount) VALUES (?, ?) ON DUPLICATE KEY UPDATE amount = ?";
+            } else if (dbManager.isPostgreSQL()) {
+                query = "INSERT INTO player_debts (uuid, amount) VALUES (?, ?) ON CONFLICT(uuid) DO UPDATE SET amount = excluded.amount";
+            } else {
+                query = "INSERT OR REPLACE INTO player_debts (uuid, amount) VALUES (?, ?)";
+            }
             dbManager.executeDatabaseOperation(conn -> {
                 try (PreparedStatement pstmt = conn.prepareStatement(query)) {
                     pstmt.setString(1, uuid.toString());

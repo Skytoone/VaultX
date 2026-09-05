@@ -119,7 +119,7 @@ public class VaultPostgresManager {
                 return; // Ignore messages published by self
             }
 
-            if ("BANK_MEMBER_UPDATE".equals(parts[1])) {
+            if ("BANK_MEMBER_UPDATE".equals(parts[1]) && parts.length >= 5) {
                 try {
                     String bankName = parts[2];
                     UUID uuid = UUID.fromString(parts[3]);
@@ -189,11 +189,19 @@ public class VaultPostgresManager {
     public void publishSyncMessage(String message) {
         if (!running) return;
         executor.submit(() -> {
-            try (Connection conn = DriverManager.getConnection(jdbcUrl, dbUser, dbPass);
-                 PreparedStatement stmt = conn.prepareStatement("SELECT pg_notify(?, ?)")) {
-                stmt.setString(1, channel);
-                stmt.setString(2, message);
-                stmt.execute();
+            try {
+                Connection conn = null;
+                if (failoverManager != null && failoverManager.getDbManager() != null && failoverManager.getDbManager().isPostgreSQL()) {
+                    conn = failoverManager.getDbManager().acquireConnection();
+                } else {
+                    conn = DriverManager.getConnection(jdbcUrl, dbUser, dbPass);
+                }
+                try (Connection connection = conn;
+                     PreparedStatement stmt = connection.prepareStatement("SELECT pg_notify(?, ?)")) {
+                    stmt.setString(1, channel);
+                    stmt.setString(2, message);
+                    stmt.execute();
+                }
             } catch (SQLException e) {
                 plugin.getLogger().warning("[VaultPostgres] Failed to publish NOTIFY event: " + e.getMessage());
             }

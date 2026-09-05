@@ -35,6 +35,9 @@ public class BalanceCacheManager {
     private final int cooldownSeconds;
     private final long onlineCacheTtlMs;
 
+    public record RateLimitState(long windowStart, int count, long blockUntil) {
+    }
+
     private final Map<UUID, Map<String, CacheEntry>> balanceCache = new ConcurrentHashMap<>();
     private final Map<UUID, Map<String, CacheEntry>> offlineBalanceCache = new ConcurrentHashMap<>();
     private static final long OFFLINE_CACHE_TTL_MS = 10000L;
@@ -42,9 +45,8 @@ public class BalanceCacheManager {
 
     private final Map<UUID, Long> negativeAccountCache = new ConcurrentHashMap<>();
 
-    private final Map<UUID, Long> rateLimitWindow = new ConcurrentHashMap<>();
-    private final Map<UUID, Integer> rateLimitCount = new ConcurrentHashMap<>();
-    private final Map<UUID, Long> rateLimitBlock = new ConcurrentHashMap<>();
+    private final Map<UUID, RateLimitState> rateLimitMap = new ConcurrentHashMap<>();
+    private final java.util.Set<UUID> onlinePlayers = ConcurrentHashMap.newKeySet();
 
     private final AtomicLong cacheHits = new AtomicLong(0);
     private final AtomicLong cacheMisses = new AtomicLong(0);
@@ -67,7 +69,7 @@ public class BalanceCacheManager {
             if (this.useCache) {
                 balanceCache.entrySet().removeIf(entry -> {
                     UUID uuid = entry.getKey();
-                    if (Bukkit.getPlayer(uuid) == null) {
+                    if (!onlinePlayers.contains(uuid)) {
                         return true;
                     }
                     Map<String, CacheEntry> inner = entry.getValue();
@@ -90,9 +92,13 @@ public class BalanceCacheManager {
 
             negativeAccountCache.values().removeIf(expiry -> now > expiry);
 
-            rateLimitWindow.entrySet().removeIf(e -> (now - e.getValue()) > 1000L);
-            rateLimitCount.entrySet().removeIf(e -> !rateLimitWindow.containsKey(e.getKey()));
-            rateLimitBlock.entrySet().removeIf(e -> now > e.getValue());
+            rateLimitMap.entrySet().removeIf(e -> {
+                RateLimitState state = e.getValue();
+                if (state == null) return true;
+                boolean windowExpired = (now - state.windowStart()) > 1000L;
+                boolean blockExpired = state.blockUntil() > 0 && now > state.blockUntil();
+                return windowExpired && (state.blockUntil() == 0 || blockExpired);
+            });
         }, 300L, 300L);
     }
 
@@ -137,41 +143,42 @@ public class BalanceCacheManager {
             return false;
         UUID uuid = player.getUniqueId();
         long now = System.currentTimeMillis();
+        boolean[] isLimited = new boolean[1];
 
-        if (rateLimitBlock.containsKey(uuid)) {
-            if (now < rateLimitBlock.get(uuid))
-                return true;
-            rateLimitBlock.remove(uuid);
-        }
-
-        long windowStart = rateLimitWindow.getOrDefault(uuid, 0L);
-        if (now - windowStart > 1000) {
-            rateLimitWindow.put(uuid, now);
-            rateLimitCount.put(uuid, 1);
-        } else {
-            int count = rateLimitCount.getOrDefault(uuid, 0) + 1;
-            rateLimitCount.put(uuid, count);
-            if (count > maxTps) {
-                rateLimitBlock.put(uuid, now + (cooldownSeconds * 1000L));
+        rateLimitMap.compute(uuid, (key, state) -> {
+            if (state != null && state.blockUntil() > 0) {
+                if (now < state.blockUntil()) {
+                    isLimited[0] = true;
+                    return state;
+                }
+            }
+            if (state == null || (now - state.windowStart()) > 1000L) {
+                return new RateLimitState(now, 1, 0L);
+            }
+            int newCount = state.count() + 1;
+            if (newCount > maxTps) {
+                long blockedUntil = now + (cooldownSeconds * 1000L);
                 if (player.isOnline() && player.getPlayer() != null) {
                     plugin.getLogger().warning("[Vault Security] Player " + player.getName()
                             + " exceeded transaction rate limit! Blocked for " + cooldownSeconds + "s.");
                 }
                 if (net.milkbowl.vault.Vault.getFirewall() != null) {
-                    net.milkbowl.vault.Vault.getFirewall().notifyRateLimit(player, count, maxTps, cooldownSeconds);
+                    net.milkbowl.vault.Vault.getFirewall().notifyRateLimit(player, newCount, maxTps, cooldownSeconds);
                 }
-                return true;
+                isLimited[0] = true;
+                return new RateLimitState(state.windowStart(), newCount, blockedUntil);
             }
-        }
-        return false;
+            return new RateLimitState(state.windowStart(), newCount, 0L);
+        });
+
+        return isLimited[0];
     }
 
     public void invalidateCache(OfflinePlayer player) {
         if (player != null) {
             UUID uuid = player.getUniqueId();
-            rateLimitWindow.remove(uuid);
-            rateLimitCount.remove(uuid);
-            rateLimitBlock.remove(uuid);
+            onlinePlayers.remove(uuid);
+            rateLimitMap.remove(uuid);
             negativeAccountCache.remove(uuid);
             if (useCache) {
                 balanceCache.remove(uuid);
@@ -183,16 +190,17 @@ public class BalanceCacheManager {
     public void purgePlayerCache(UUID uuid) {
         if (uuid == null)
             return;
+        onlinePlayers.remove(uuid);
         balanceCache.remove(uuid);
         offlineBalanceCache.remove(uuid);
         negativeAccountCache.remove(uuid);
-        rateLimitWindow.remove(uuid);
-        rateLimitCount.remove(uuid);
-        rateLimitBlock.remove(uuid);
+        rateLimitMap.remove(uuid);
     }
 
     public void onPlayerJoin(Player player, Runnable warmCacheTask) {
+        if (player == null) return;
         UUID uuid = player.getUniqueId();
+        onlinePlayers.add(uuid);
         Map<String, CacheEntry> offlineBals = offlineBalanceCache.remove(uuid);
         if (offlineBals != null) {
             balanceCache.put(uuid, new ConcurrentHashMap<>(offlineBals));
@@ -287,15 +295,10 @@ public class BalanceCacheManager {
         VaultPostgresManager postgres = VaultPostgresManager.getInstance();
         if (redis != null) {
             redis.setCustomCurrencyBalance(player.getUniqueId(), curr, balance);
-        } else if (postgres != null) {
-            postgres.updateBalance(player.getUniqueId(), curr, balance);
-            final UUID uuid = player.getUniqueId();
-            final String normalizedCurr = curr;
-            final double newBal = balance;
-            FoliaScheduler.runAsync(plugin, () -> {
-                net.milkbowl.vault.Vault.getFailoverManager().saveCustomCurrencyBalance(uuid, normalizedCurr, newBal);
-            });
         } else {
+            if (postgres != null) {
+                postgres.updateBalance(player.getUniqueId(), curr, balance);
+            }
             final UUID uuid = player.getUniqueId();
             final String normalizedCurr = curr;
             final double newBal = balance;
@@ -415,8 +418,7 @@ public class BalanceCacheManager {
         balanceCache.clear();
         offlineBalanceCache.clear();
         negativeAccountCache.clear();
-        rateLimitWindow.clear();
-        rateLimitCount.clear();
-        rateLimitBlock.clear();
+        rateLimitMap.clear();
+        onlinePlayers.clear();
     }
 }

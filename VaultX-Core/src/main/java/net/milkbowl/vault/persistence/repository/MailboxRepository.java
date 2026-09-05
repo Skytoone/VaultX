@@ -28,7 +28,7 @@ public class MailboxRepository {
                 pstmt.setString(2, senderName);
                 pstmt.setString(3, message);
                 pstmt.setDouble(4, amount);
-                pstmt.setString(5, currency.toLowerCase());
+                pstmt.setString(5, currency != null ? currency.toLowerCase() : "default");
                 pstmt.setLong(6, System.currentTimeMillis());
                 pstmt.executeUpdate();
             }

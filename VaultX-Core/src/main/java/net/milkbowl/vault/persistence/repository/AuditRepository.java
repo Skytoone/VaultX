@@ -4,7 +4,6 @@ import net.milkbowl.vault.persistence.DatabaseConnectionManager;
 import net.milkbowl.vault.redis.LocalFailoverManager.AnalyticsReportEntry;
 import net.milkbowl.vault.redis.LocalFailoverManager.AuditRecord;
 import net.milkbowl.vault.redis.LocalFailoverManager.LocalEscrowRecord;
-import net.milkbowl.vault.redis.LocalFailoverManager.PendingSyncRecord;
 import net.milkbowl.vault.redis.LocalFailoverManager.PendingWebhookRecord;
 import net.milkbowl.vault.redis.LocalFailoverManager.PlayerTransactionRecord;
 import net.milkbowl.vault.redis.VaultRedisManager;
@@ -14,14 +13,10 @@ import org.bukkit.plugin.Plugin;
 
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.atomic.AtomicLong;
 
 public class AuditRepository {
 
@@ -45,45 +40,73 @@ public class AuditRepository {
         batchWriter.queueBalanceSync(uuid, currency, balance);
     }
 
+    private static class PendingSyncItem {
+        final int id;
+        final UUID uuid;
+        final String currency;
+        final double balance;
+        final long timestamp;
+        PendingSyncItem(int id, UUID uuid, String currency, double balance, long timestamp) {
+            this.id = id;
+            this.uuid = uuid;
+            this.currency = currency;
+            this.balance = balance;
+            this.timestamp = timestamp;
+        }
+    }
+
     public void processQueue(VaultRedisManager redis, AccountRepository accountRepo) {
         String selectQuery = "SELECT id, uuid, currency, balance, timestamp FROM pending_syncs ORDER BY id ASC";
         String deleteQuery = "DELETE FROM pending_syncs WHERE id = ?";
 
-        dbManager.executeDatabaseOperation(conn -> {
+        List<PendingSyncItem> items = dbManager.executeDatabaseQuery(conn -> {
+            List<PendingSyncItem> list = new ArrayList<>();
             try (Statement stmt = conn.createStatement();
-                 ResultSet rs = stmt.executeQuery(selectQuery);
-                 PreparedStatement delStmt = conn.prepareStatement(deleteQuery)) {
-
-                int count = 0;
+                 ResultSet rs = stmt.executeQuery(selectQuery)) {
                 while (rs.next()) {
-                    int id = rs.getInt("id");
-                    UUID uuid = UUID.fromString(rs.getString("uuid"));
-                    String currency = rs.getString("currency");
-                    double balance = rs.getDouble("balance");
-                    long localTimestamp = rs.getLong("timestamp");
-
-                    long redisTimestamp = redis.getCustomCurrencyTimestamp(uuid, currency);
-                    if (localTimestamp >= redisTimestamp) {
-                        redis.publishBalanceUpdateDirect(uuid, currency, balance, localTimestamp);
-                    } else {
-                        double redisBalance = redis.getCustomCurrencyBalanceDirect(uuid, currency);
-                        if (currency.equalsIgnoreCase("default")) {
-                            accountRepo.saveCustomCurrencyBalance(uuid, "default", redisBalance, redisTimestamp);
-                            updateDelegateBalance(uuid, redisBalance);
-                        } else {
-                            accountRepo.saveCustomCurrencyBalance(uuid, currency, redisBalance, redisTimestamp);
-                        }
-                    }
-
-                    delStmt.setInt(1, id);
-                    delStmt.executeUpdate();
-                    count++;
-                }
-                if (count > 0) {
-                    plugin.getLogger().info("[Vault Failover] Successfully processed " + count + " queued transactions with Latest-Write-Wins reconciliation.");
+                    list.add(new PendingSyncItem(
+                            rs.getInt("id"),
+                            UUID.fromString(rs.getString("uuid")),
+                            rs.getString("currency"),
+                            rs.getDouble("balance"),
+                            rs.getLong("timestamp")
+                    ));
                 }
             }
-        }, "Error processing pending sync queue");
+            return list;
+        }, new ArrayList<>(), "Failed to read pending sync queue");
+
+        if (items == null || items.isEmpty()) return;
+
+        List<Integer> processedIds = new ArrayList<>();
+        for (PendingSyncItem item : items) {
+            long redisTimestamp = redis.getCustomCurrencyTimestamp(item.uuid, item.currency);
+            if (item.timestamp >= redisTimestamp) {
+                redis.publishBalanceUpdateDirect(item.uuid, item.currency, item.balance, item.timestamp);
+            } else {
+                double redisBalance = redis.getCustomCurrencyBalanceDirect(item.uuid, item.currency);
+                if (item.currency.equalsIgnoreCase("default")) {
+                    accountRepo.saveCustomCurrencyBalance(item.uuid, "default", redisBalance, redisTimestamp);
+                    updateDelegateBalance(item.uuid, redisBalance);
+                } else {
+                    accountRepo.saveCustomCurrencyBalance(item.uuid, item.currency, redisBalance, redisTimestamp);
+                }
+            }
+            processedIds.add(item.id);
+        }
+
+        if (!processedIds.isEmpty()) {
+            dbManager.executeDatabaseOperation(conn -> {
+                try (PreparedStatement delStmt = conn.prepareStatement(deleteQuery)) {
+                    for (int id : processedIds) {
+                        delStmt.setInt(1, id);
+                        delStmt.addBatch();
+                    }
+                    delStmt.executeBatch();
+                }
+            }, "Error deleting processed pending sync records");
+            plugin.getLogger().info("[Vault Failover] Successfully processed " + processedIds.size() + " queued transactions with Latest-Write-Wins reconciliation.");
+        }
     }
 
     public void updateDelegateBalance(UUID uuid, double targetBalance) {
@@ -283,7 +306,10 @@ public class AuditRepository {
     }
 
     public void saveLocalEscrow(String id, UUID sender, UUID receiver, double amount, String currency, String status, long timeoutAt) {
-        String query = "REPLACE INTO local_escrows (id, sender, receiver, amount, currency, status, timeout_at) VALUES (?, ?, ?, ?, ?, ?, ?)";
+        String query = dbManager.isPostgreSQL() ?
+                "INSERT INTO local_escrows (id, sender, receiver, amount, currency, status, timeout_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, timeout_at = EXCLUDED.timeout_at" :
+                (dbManager.isMySQL() ? "INSERT INTO local_escrows (id, sender, receiver, amount, currency, status, timeout_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE status = VALUES(status), timeout_at = VALUES(timeout_at)" :
+                        "REPLACE INTO local_escrows (id, sender, receiver, amount, currency, status, timeout_at) VALUES (?, ?, ?, ?, ?, ?, ?)");
         dbManager.executeDatabaseOperation(conn -> {
             try (PreparedStatement pstmt = conn.prepareStatement(query)) {
                 pstmt.setString(1, id);

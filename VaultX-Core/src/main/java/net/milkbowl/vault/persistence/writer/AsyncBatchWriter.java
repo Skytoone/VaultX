@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 import org.bukkit.plugin.Plugin;
@@ -29,6 +30,11 @@ public class AsyncBatchWriter {
 
     private final AtomicLong totalBatchWriteTimeMs = new AtomicLong(0);
     private final AtomicLong batchWriteCount = new AtomicLong(0);
+
+    private static final int MAX_RETRIES = 3;
+    private final AtomicInteger txRetryCount = new AtomicInteger(0);
+    private final AtomicInteger auditRetryCount = new AtomicInteger(0);
+    private final AtomicInteger syncRetryCount = new AtomicInteger(0);
 
     public AsyncBatchWriter(DatabaseConnectionManager dbManager, Plugin plugin) {
         this.dbManager = dbManager;
@@ -80,8 +86,11 @@ public class AsyncBatchWriter {
     private void runBatchWriteLoop() {
         while (running || !transactionQueue.isEmpty() || !auditQueue.isEmpty() || !syncQueue.isEmpty()) {
             try {
-                if (running) {
-                    Thread.sleep(1000);
+                if (running && transactionQueue.isEmpty() && auditQueue.isEmpty() && syncQueue.isEmpty()) {
+                    PlayerTransactionRecord record = transactionQueue.poll(100, java.util.concurrent.TimeUnit.MILLISECONDS);
+                    if (record != null) {
+                        transactionQueue.offer(record);
+                    }
                 }
             } catch (InterruptedException e) {
                 running = false;
@@ -128,10 +137,20 @@ public class AsyncBatchWriter {
                     }
                 }, "Failed batch insert for player transactions");
                 if (success) {
+                    txRetryCount.set(0);
                     batchWriteCount.incrementAndGet();
                     totalBatchWriteTimeMs.addAndGet(System.currentTimeMillis() - start);
                 } else {
-                    transactionQueue.addAll(txList);
+                    int retries = txRetryCount.incrementAndGet();
+                    if (retries < MAX_RETRIES) {
+                        plugin.getLogger().warning("[Vault Failover] Retrying player transactions batch insert (" + retries + "/" + MAX_RETRIES + ")");
+                        for (PlayerTransactionRecord r : txList) {
+                            if (!transactionQueue.offer(r)) break;
+                        }
+                    } else {
+                        plugin.getLogger().severe("[Vault Failover] Dropping " + txList.size() + " player transaction records after " + MAX_RETRIES + " failed batch insert attempts");
+                        txRetryCount.set(0);
+                    }
                 }
             }
         }
@@ -165,10 +184,20 @@ public class AsyncBatchWriter {
                     }
                 }, "Failed batch insert for security audits");
                 if (success) {
+                    auditRetryCount.set(0);
                     batchWriteCount.incrementAndGet();
                     totalBatchWriteTimeMs.addAndGet(System.currentTimeMillis() - start);
                 } else {
-                    auditQueue.addAll(auditList);
+                    int retries = auditRetryCount.incrementAndGet();
+                    if (retries < MAX_RETRIES) {
+                        plugin.getLogger().warning("[Vault Failover] Retrying security audits batch insert (" + retries + "/" + MAX_RETRIES + ")");
+                        for (AuditRecord r : auditList) {
+                            if (!auditQueue.offer(r)) break;
+                        }
+                    } else {
+                        plugin.getLogger().severe("[Vault Failover] Dropping " + auditList.size() + " security audit records after " + MAX_RETRIES + " failed batch insert attempts");
+                        auditRetryCount.set(0);
+                    }
                 }
             }
         }
@@ -200,10 +229,20 @@ public class AsyncBatchWriter {
                     }
                 }, "Failed batch insert for pending syncs");
                 if (success) {
+                    syncRetryCount.set(0);
                     batchWriteCount.incrementAndGet();
                     totalBatchWriteTimeMs.addAndGet(System.currentTimeMillis() - start);
                 } else {
-                    syncQueue.addAll(syncList);
+                    int retries = syncRetryCount.incrementAndGet();
+                    if (retries < MAX_RETRIES) {
+                        plugin.getLogger().warning("[Vault Failover] Retrying pending syncs batch insert (" + retries + "/" + MAX_RETRIES + ")");
+                        for (PendingSyncRecord r : syncList) {
+                            if (!syncQueue.offer(r)) break;
+                        }
+                    } else {
+                        plugin.getLogger().severe("[Vault Failover] Dropping " + syncList.size() + " pending sync records after " + MAX_RETRIES + " failed batch insert attempts");
+                        syncRetryCount.set(0);
+                    }
                 }
             }
         }
@@ -216,6 +255,7 @@ public class AsyncBatchWriter {
                 batchWriterThread.interrupt();
                 batchWriterThread.join(5000);
             } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
             }
         }
         flushBatchQueues();

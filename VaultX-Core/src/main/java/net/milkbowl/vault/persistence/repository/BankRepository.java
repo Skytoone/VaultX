@@ -70,8 +70,14 @@ public class BankRepository {
 
     public void createBankAccount(String name, UUID ownerUuid) {
         net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
-            String query1 = "REPLACE INTO bank_accounts (name, owner_uuid, created_at) VALUES (?, ?, ?)";
-            String query2 = "REPLACE INTO bank_members (bank_name, uuid, role) VALUES (?, ?, 'OWNER')";
+            String query1 = dbManager.isPostgreSQL() ?
+                    "INSERT INTO bank_accounts (name, owner_uuid, created_at) VALUES (?, ?, ?) ON CONFLICT (name) DO UPDATE SET owner_uuid = EXCLUDED.owner_uuid" :
+                    (dbManager.isMySQL() ? "INSERT INTO bank_accounts (name, owner_uuid, created_at) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE owner_uuid = VALUES(owner_uuid)" :
+                            "REPLACE INTO bank_accounts (name, owner_uuid, created_at) VALUES (?, ?, ?)");
+            String query2 = dbManager.isPostgreSQL() ?
+                    "INSERT INTO bank_members (bank_name, uuid, role) VALUES (?, ?, 'OWNER') ON CONFLICT (bank_name, uuid) DO UPDATE SET role = EXCLUDED.role" :
+                    (dbManager.isMySQL() ? "INSERT INTO bank_members (bank_name, uuid, role) VALUES (?, ?, 'OWNER') ON DUPLICATE KEY UPDATE role = VALUES(role)" :
+                            "REPLACE INTO bank_members (bank_name, uuid, role) VALUES (?, ?, 'OWNER')");
             dbManager.executeDatabaseOperation(conn -> {
                 boolean autoCommit = conn.getAutoCommit();
                 conn.setAutoCommit(false);
@@ -146,7 +152,10 @@ public class BankRepository {
     }
 
     public void addBankMember(String bankName, UUID uuid, String role) {
-        String query = "REPLACE INTO bank_members (bank_name, uuid, role) VALUES (?, ?, ?)";
+        String query = dbManager.isPostgreSQL() ?
+                "INSERT INTO bank_members (bank_name, uuid, role) VALUES (?, ?, ?) ON CONFLICT (bank_name, uuid) DO UPDATE SET role = EXCLUDED.role" :
+                (dbManager.isMySQL() ? "INSERT INTO bank_members (bank_name, uuid, role) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE role = VALUES(role)" :
+                        "REPLACE INTO bank_members (bank_name, uuid, role) VALUES (?, ?, ?)");
         dbManager.executeDatabaseOperation(conn -> {
             try (PreparedStatement pstmt = conn.prepareStatement(query)) {
                 pstmt.setString(1, bankName.toLowerCase());

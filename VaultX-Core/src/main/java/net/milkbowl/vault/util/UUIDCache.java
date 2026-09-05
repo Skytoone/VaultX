@@ -17,9 +17,18 @@ public class UUIDCache implements Listener {
 
     private static final Map<String, UUID> nameToUuid = new ConcurrentHashMap<>();
     private static final Map<UUID, String> uuidToName = new ConcurrentHashMap<>();
+    private static final Map<UUID, String> uuidStringCache = new ConcurrentHashMap<>();
     private static final Map<String, Long> negativeCache = new ConcurrentHashMap<>();
     private static final java.util.Queue<String> accessOrderNameQueue = new java.util.concurrent.ConcurrentLinkedQueue<>();
     private static final java.util.Queue<UUID> accessOrderUuidQueue = new java.util.concurrent.ConcurrentLinkedQueue<>();
+
+    public static String stringify(UUID uuid) {
+        if (uuid == null) return null;
+        if (uuidStringCache.size() > maxCacheSize) {
+            uuidStringCache.clear();
+        }
+        return uuidStringCache.computeIfAbsent(uuid, UUID::toString);
+    }
     private static final long NEGATIVE_CACHE_EXPIRATION_MS = 300000;
     private static final int MAX_NEGATIVE_CACHE_SIZE = 2000;
     private static boolean enabled = false;
@@ -86,6 +95,9 @@ public class UUIDCache implements Listener {
             cleanupTask = net.milkbowl.vault.util.FoliaScheduler.runTimerAsync(plugin, () -> {
                 long now = System.currentTimeMillis();
                 negativeCache.values().removeIf(expiry -> expiry != null && now > expiry);
+                if (uuidStringCache.size() > maxCacheSize) {
+                    uuidStringCache.clear();
+                }
             }, 6000L, 6000L);
         }
     }
@@ -93,6 +105,7 @@ public class UUIDCache implements Listener {
     public static synchronized void cleanup() {
         nameToUuid.clear();
         uuidToName.clear();
+        uuidStringCache.clear();
         negativeCache.clear();
         accessOrderNameQueue.clear();
         accessOrderUuidQueue.clear();

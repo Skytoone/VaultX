@@ -3,6 +3,7 @@ package net.milkbowl.vault.economy.service;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.bukkit.Bukkit;
@@ -17,6 +18,7 @@ import net.milkbowl.vault.economy.events.VaultBankTransactionEvent.BankTransacti
 import net.milkbowl.vault.redis.VaultPostgresManager;
 import net.milkbowl.vault.redis.VaultRedisManager;
 import net.milkbowl.vault.util.FoliaScheduler;
+import net.milkbowl.vault.util.UUIDCache;
 
 /**
  * Manages native and delegated bank accounts, bank balance caches, and bank operations.
@@ -62,7 +64,8 @@ public class BankEconomyService {
                 // 2. If Redis is enabled and online, load from Redis
                 VaultRedisManager redis = VaultRedisManager.getInstance();
                 if (redis != null && redis.isOnline()) {
-                    for (String bankName : bankBalances.keySet()) {
+                    List<String> keys = new ArrayList<>(bankBalances.keySet());
+                    for (String bankName : keys) {
                         double redisBal = redis.getBankBalance(bankName);
                         bankBalances.put(bankName.toLowerCase(), redisBal);
                     }
@@ -75,6 +78,7 @@ public class BankEconomyService {
     }
 
     public double getBankBalanceNative(String name) {
+        if (name == null) return 0.0;
         String key = name.toLowerCase();
         if (bankBalances.containsKey(key))
             return bankBalances.get(key);
@@ -92,45 +96,72 @@ public class BankEconomyService {
     public EconomyResponse createBank(String name, String player, Economy delegate) {
         if (!nativeBanks && delegate != null)
             return delegate.createBank(name, player);
-        if (bankBalances.containsKey(name.toLowerCase()))
-            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Bank exists");
-        bankBalances.put(name.toLowerCase(), 0.0);
-        VaultRedisManager redis = VaultRedisManager.getInstance();
-        VaultPostgresManager postgres = VaultPostgresManager.getInstance();
-        if (redis != null && redis.isOnline()) {
-            redis.setBankBalance(name, 0.0);
-        } else if (postgres != null) {
-            postgres.setBankBalance(name, 0.0);
-            Vault.getFailoverManager().saveBankBalance(name, 0.0);
-        } else {
-            Vault.getFailoverManager().saveBankBalance(name, 0.0);
+        if (name == null)
+            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Invalid bank name");
+        String key = name.toLowerCase();
+        synchronized (bankBalances) {
+            if (bankBalances.containsKey(key))
+                return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Bank exists");
+            bankBalances.put(key, 0.0);
+
+            UUID ownerUuid = null;
+            if (player != null && !player.isEmpty()) {
+                try {
+                    ownerUuid = UUID.fromString(player);
+                } catch (IllegalArgumentException ignored) {
+                    OfflinePlayer op = UUIDCache.getOfflinePlayerFast(player);
+                    if (op != null) {
+                        ownerUuid = op.getUniqueId();
+                    }
+                }
+            }
+            if (ownerUuid != null) {
+                Vault.getFailoverManager().createBankAccount(name, ownerUuid);
+            }
+
+            VaultRedisManager redis = VaultRedisManager.getInstance();
+            VaultPostgresManager postgres = VaultPostgresManager.getInstance();
+            if (redis != null && redis.isOnline()) {
+                redis.setBankBalance(name, 0.0);
+            } else if (postgres != null) {
+                postgres.setBankBalance(name, 0.0);
+                Vault.getFailoverManager().saveBankBalance(name, 0.0);
+            } else {
+                Vault.getFailoverManager().saveBankBalance(name, 0.0);
+            }
+            Bukkit.getPluginManager()
+                    .callEvent(new VaultBankTransactionEvent(name, player, 0.0, BankTransactionType.CREATE_BANK, 0.0));
+            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.SUCCESS, "");
         }
-        Bukkit.getPluginManager()
-                .callEvent(new VaultBankTransactionEvent(name, player, 0.0, BankTransactionType.CREATE_BANK, 0.0));
-        return new EconomyResponse(0, 0, EconomyResponse.ResponseType.SUCCESS, "");
     }
 
     public EconomyResponse createBank(String name, OfflinePlayer player, Economy delegate) {
-        return createBank(name, player != null ? player.getName() : "", delegate);
+        if (!nativeBanks && delegate != null)
+            return delegate.createBank(name, player);
+        return createBank(name, player != null ? (player.getName() != null ? player.getName() : player.getUniqueId().toString()) : "", delegate);
     }
 
     public EconomyResponse deleteBank(String name, Economy delegate) {
         if (!nativeBanks && delegate != null)
             return delegate.deleteBank(name);
-        bankBalances.remove(name.toLowerCase());
-        VaultRedisManager redis = VaultRedisManager.getInstance();
-        VaultPostgresManager postgres = VaultPostgresManager.getInstance();
-        if (redis != null && redis.isOnline()) {
-            redis.setBankBalance(name, 0.0);
-        } else if (postgres != null) {
-            postgres.setBankBalance(name, 0.0);
+        if (name == null)
+            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Invalid bank name");
+        String key = name.toLowerCase();
+        synchronized (bankBalances) {
+            bankBalances.remove(key);
+            VaultRedisManager redis = VaultRedisManager.getInstance();
+            VaultPostgresManager postgres = VaultPostgresManager.getInstance();
+            if (redis != null && redis.isOnline()) {
+                redis.setBankBalance(name, 0.0);
+            }
+            if (postgres != null) {
+                postgres.setBankBalance(name, 0.0);
+            }
             Vault.getFailoverManager().deleteBankAccount(name);
-        } else {
-            Vault.getFailoverManager().deleteBankAccount(name);
+            Bukkit.getPluginManager().callEvent(
+                    new VaultBankTransactionEvent(name, (String) null, 0.0, BankTransactionType.DELETE_BANK, 0.0));
+            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.SUCCESS, "");
         }
-        Bukkit.getPluginManager().callEvent(
-                new VaultBankTransactionEvent(name, (String) null, 0.0, BankTransactionType.DELETE_BANK, 0.0));
-        return new EconomyResponse(0, 0, EconomyResponse.ResponseType.SUCCESS, "");
     }
 
     public EconomyResponse bankBalance(String name, Economy delegate) {
@@ -151,13 +182,43 @@ public class BankEconomyService {
     public EconomyResponse bankWithdraw(String name, double amount, Economy delegate) {
         if (!nativeBanks && delegate != null)
             return delegate.bankWithdraw(name, amount);
-        if (Double.isNaN(amount) || Double.isInfinite(amount) || amount <= 0) {
+        if (name == null || Double.isNaN(amount) || Double.isInfinite(amount) || amount <= 0) {
             return new EconomyResponse(0, getBankBalanceNative(name), EconomyResponse.ResponseType.FAILURE, "Invalid transaction amount");
         }
-        double bal = getBankBalanceNative(name);
-        if (bal >= amount) {
-            bal -= amount;
-            bankBalances.put(name.toLowerCase(), bal);
+        String key = name.toLowerCase();
+        synchronized (bankBalances) {
+            double bal = getBankBalanceNative(name);
+            if (bal >= amount) {
+                bal -= amount;
+                bankBalances.put(key, bal);
+                VaultRedisManager redis = VaultRedisManager.getInstance();
+                VaultPostgresManager postgres = VaultPostgresManager.getInstance();
+                if (redis != null && redis.isOnline()) {
+                    redis.setBankBalance(name, bal);
+                } else if (postgres != null) {
+                    postgres.setBankBalance(name, bal);
+                    Vault.getFailoverManager().saveBankBalance(name, bal);
+                } else {
+                    Vault.getFailoverManager().saveBankBalance(name, bal);
+                }
+                Bukkit.getPluginManager().callEvent(
+                        new VaultBankTransactionEvent(name, (String) null, amount, BankTransactionType.WITHDRAW, bal));
+                return new EconomyResponse(amount, bal, EconomyResponse.ResponseType.SUCCESS, "");
+            }
+            return new EconomyResponse(0, bal, EconomyResponse.ResponseType.FAILURE, "Not enough funds");
+        }
+    }
+
+    public EconomyResponse bankDeposit(String name, double amount, Economy delegate) {
+        if (!nativeBanks && delegate != null)
+            return delegate.bankDeposit(name, amount);
+        if (name == null || Double.isNaN(amount) || Double.isInfinite(amount) || amount <= 0) {
+            return new EconomyResponse(0, getBankBalanceNative(name), EconomyResponse.ResponseType.FAILURE, "Invalid transaction amount");
+        }
+        String key = name.toLowerCase();
+        synchronized (bankBalances) {
+            double bal = getBankBalanceNative(name) + amount;
+            bankBalances.put(key, bal);
             VaultRedisManager redis = VaultRedisManager.getInstance();
             VaultPostgresManager postgres = VaultPostgresManager.getInstance();
             if (redis != null && redis.isOnline()) {
@@ -169,33 +230,9 @@ public class BankEconomyService {
                 Vault.getFailoverManager().saveBankBalance(name, bal);
             }
             Bukkit.getPluginManager().callEvent(
-                    new VaultBankTransactionEvent(name, (String) null, amount, BankTransactionType.WITHDRAW, bal));
+                    new VaultBankTransactionEvent(name, (String) null, amount, BankTransactionType.DEPOSIT, bal));
             return new EconomyResponse(amount, bal, EconomyResponse.ResponseType.SUCCESS, "");
         }
-        return new EconomyResponse(0, bal, EconomyResponse.ResponseType.FAILURE, "Not enough funds");
-    }
-
-    public EconomyResponse bankDeposit(String name, double amount, Economy delegate) {
-        if (!nativeBanks && delegate != null)
-            return delegate.bankDeposit(name, amount);
-        if (Double.isNaN(amount) || Double.isInfinite(amount) || amount <= 0) {
-            return new EconomyResponse(0, getBankBalanceNative(name), EconomyResponse.ResponseType.FAILURE, "Invalid transaction amount");
-        }
-        double bal = getBankBalanceNative(name) + amount;
-        bankBalances.put(name.toLowerCase(), bal);
-        VaultRedisManager redis = VaultRedisManager.getInstance();
-        VaultPostgresManager postgres = VaultPostgresManager.getInstance();
-        if (redis != null && redis.isOnline()) {
-            redis.setBankBalance(name, bal);
-        } else if (postgres != null) {
-            postgres.setBankBalance(name, bal);
-            Vault.getFailoverManager().saveBankBalance(name, bal);
-        } else {
-            Vault.getFailoverManager().saveBankBalance(name, bal);
-        }
-        Bukkit.getPluginManager().callEvent(
-                new VaultBankTransactionEvent(name, (String) null, amount, BankTransactionType.DEPOSIT, bal));
-        return new EconomyResponse(amount, bal, EconomyResponse.ResponseType.SUCCESS, "");
     }
 
     public EconomyResponse isBankOwner(String name, String playerName, Economy delegate) {
