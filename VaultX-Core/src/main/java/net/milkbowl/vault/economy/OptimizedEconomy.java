@@ -123,6 +123,10 @@ public class OptimizedEconomy implements MultiCurrencyEconomy {
         bankEconomyService.updateBankCacheFromRedis(bankName, balance);
     }
 
+    public void removeBankCache(String bankName) {
+        bankEconomyService.removeBankCache(bankName);
+    }
+
     public Economy getDelegate() {
         return delegate;
     }

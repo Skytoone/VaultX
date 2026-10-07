@@ -197,6 +197,26 @@ public class DatabaseConnectionManager {
         }
     }
 
+    public <R> R executeDatabaseUpdateQuery(DbFunction<R> operation, R defaultValue, String errorMessage) {
+        if (isMySQL || isPostgreSQL) {
+            try (Connection conn = acquireConnection()) {
+                return operation.apply(conn);
+            } catch (SQLException e) {
+                plugin.getLogger().severe("[Vault Failover] " + errorMessage + ": " + e.getMessage());
+                return defaultValue;
+            }
+        } else {
+            synchronized (writeLock) {
+                try (Connection conn = acquireConnection()) {
+                    return operation.apply(conn);
+                } catch (SQLException e) {
+                    plugin.getLogger().severe("[Vault Failover] " + errorMessage + ": " + e.getMessage());
+                    return defaultValue;
+                }
+            }
+        }
+    }
+
     public void close() {
         if (dataSource != null) {
             dataSource.close();

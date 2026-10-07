@@ -42,6 +42,9 @@ public class RedisMessageSyncHandler {
             case "BANK":
                 processBankBalance(parts);
                 break;
+            case "BANK_DELETE":
+                processBankDelete(parts);
+                break;
             case "FREEZE":
                 processFreeze(parts);
                 break;
@@ -51,6 +54,19 @@ public class RedisMessageSyncHandler {
             default:
                 processPlayerBalanceSync(parts);
                 break;
+        }
+    }
+
+    private void processBankDelete(String[] parts) {
+        if (parts == null || parts.length < 3) return;
+        try {
+            String bankName = parts[2];
+            org.bukkit.plugin.RegisteredServiceProvider<net.milkbowl.vault.economy.Economy> rsp = Bukkit.getServicesManager().getRegistration(net.milkbowl.vault.economy.Economy.class);
+            if (rsp != null && rsp.getProvider() instanceof net.milkbowl.vault.economy.OptimizedEconomy optEcon) {
+                optEcon.removeBankCache(bankName);
+            }
+        } catch (Exception e) {
+            plugin.getLogger().fine("[VaultRedis] Error processing BANK_DELETE sync: " + e.getMessage());
         }
     }
 

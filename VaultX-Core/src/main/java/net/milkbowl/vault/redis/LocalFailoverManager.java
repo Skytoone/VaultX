@@ -211,6 +211,14 @@ public class LocalFailoverManager {
         getBankRepository().saveBankBalance(bankName, balance);
     }
 
+    public boolean withdrawBankBalanceAtomic(String bankName, double amount) {
+        return getBankRepository().withdrawBankBalanceAtomic(bankName, amount);
+    }
+
+    public boolean depositBankBalanceAtomic(String bankName, double amount) {
+        return getBankRepository().depositBankBalanceAtomic(bankName, amount);
+    }
+
     public double getBankBalance(String bankName) {
         return getBankRepository().getBankBalance(bankName);
     }

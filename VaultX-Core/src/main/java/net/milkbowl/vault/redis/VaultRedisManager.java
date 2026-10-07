@@ -210,6 +210,36 @@ public class VaultRedisManager {
         });
     }
 
+    public void setBankBalanceSync(final String bankName, final double balance) {
+        if (isOnline()) {
+            try (redis.clients.jedis.Jedis jedis = pool.getResource()) {
+                jedis.hset("vaultx:banks", bankName.toLowerCase(), String.valueOf(balance));
+                String payload = serverId + ":BANK:" + bankName.toLowerCase() + ":" + balance;
+                publishPayload(jedis, payload);
+            } catch (Exception e) {
+                plugin.getLogger().warning("[VaultRedis] Failed to sync bank update: " + e.getMessage());
+            }
+        }
+        if (failoverManager != null) {
+            failoverManager.saveBankBalance(bankName, balance);
+        }
+    }
+
+    public void deleteBankFromRedis(final String bankName) {
+        if (isOnline()) {
+            try (redis.clients.jedis.Jedis jedis = pool.getResource()) {
+                jedis.hdel("vaultx:banks", bankName.toLowerCase());
+                String payload = serverId + ":BANK_DELETE:" + bankName.toLowerCase();
+                publishPayload(jedis, payload);
+            } catch (Exception e) {
+                plugin.getLogger().warning("[VaultRedis] Failed to sync bank delete: " + e.getMessage());
+            }
+        }
+        if (failoverManager != null) {
+            failoverManager.deleteBankAccount(bankName);
+        }
+    }
+
     public boolean isOnline() {
         return connectionManager != null && connectionManager.isOnline();
     }
@@ -229,6 +259,25 @@ public class VaultRedisManager {
         } catch (Exception e) {
             return true; // Connection down, bypass lock to allow offline play
         }
+    }
+
+    public boolean acquireLockWithRetry(String lockKey, String value, int expireTimeMs, int maxRetries, long retryDelayMs) {
+        if (!isOnline())
+            return true;
+        for (int i = 0; i <= maxRetries; i++) {
+            if (acquireLock(lockKey, value, expireTimeMs)) {
+                return true;
+            }
+            if (i < maxRetries && retryDelayMs > 0) {
+                try {
+                    Thread.sleep(retryDelayMs);
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                    return false;
+                }
+            }
+        }
+        return false;
     }
 
     public boolean releaseLock(String lockKey, String value) {

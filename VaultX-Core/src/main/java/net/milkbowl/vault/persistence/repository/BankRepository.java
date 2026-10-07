@@ -39,6 +39,34 @@ public class BankRepository {
         });
     }
 
+    public boolean withdrawBankBalanceAtomic(String bankName, double amount) {
+        if (bankName == null || amount <= 0) return false;
+        String query = "UPDATE local_banks SET balance = balance - ? WHERE name = ? AND balance >= ?";
+        return dbManager.executeDatabaseUpdateQuery(conn -> {
+            try (PreparedStatement pstmt = conn.prepareStatement(query)) {
+                pstmt.setDouble(1, amount);
+                pstmt.setString(2, bankName.toLowerCase());
+                pstmt.setDouble(3, amount);
+                return pstmt.executeUpdate() > 0;
+            }
+        }, false, "Failed to atomically withdraw bank balance");
+    }
+
+    public boolean depositBankBalanceAtomic(String bankName, double amount) {
+        if (bankName == null || amount <= 0) return false;
+        String query = dbManager.isPostgreSQL() ?
+                "INSERT INTO local_banks (name, balance) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET balance = local_banks.balance + EXCLUDED.balance" :
+                (dbManager.isMySQL() ? "INSERT INTO local_banks (name, balance) VALUES (?, ?) ON DUPLICATE KEY UPDATE balance = balance + VALUES(balance)" :
+                        "INSERT INTO local_banks (name, balance) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET balance = local_banks.balance + excluded.balance");
+        return dbManager.executeDatabaseUpdateQuery(conn -> {
+            try (PreparedStatement pstmt = conn.prepareStatement(query)) {
+                pstmt.setString(1, bankName.toLowerCase());
+                pstmt.setDouble(2, amount);
+                return pstmt.executeUpdate() > 0;
+            }
+        }, false, "Failed to atomically deposit bank balance");
+    }
+
     public double getBankBalance(String bankName) {
         String query = "SELECT balance FROM local_banks WHERE name = ?";
         return dbManager.executeDatabaseQuery(conn -> {
