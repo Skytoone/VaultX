@@ -68,6 +68,10 @@ public class FoliaScheduler {
         }
     }
 
+    public static int getActiveTaskCount() {
+        return ACTIVE_TASKS.size();
+    }
+
     public static org.bukkit.scheduler.BukkitTask runAsync(Plugin plugin, Runnable runnable) {
         FoliaBukkitTask bukkitTask = new FoliaBukkitTask(plugin);
         trackTask(bukkitTask);
@@ -89,8 +93,13 @@ public class FoliaScheduler {
                 plugin.getLogger().warning("Folia AsyncScheduler error, falling back: " + e.getMessage());
             }
         }
-        bukkitTask.setSpigotTask(Bukkit.getScheduler().runTaskAsynchronously(plugin, wrapped));
-        return bukkitTask;
+        try {
+            bukkitTask.setSpigotTask(Bukkit.getScheduler().runTaskAsynchronously(plugin, wrapped));
+            return bukkitTask;
+        } catch (Throwable t) {
+            untrackTask(bukkitTask);
+            throw t;
+        }
     }
 
     public static org.bukkit.scheduler.BukkitTask runSync(Plugin plugin, Runnable runnable) {
@@ -114,8 +123,13 @@ public class FoliaScheduler {
                 plugin.getLogger().warning("Folia GlobalRegionScheduler error, falling back: " + e.getMessage());
             }
         }
-        bukkitTask.setSpigotTask(Bukkit.getScheduler().runTask(plugin, wrapped));
-        return bukkitTask;
+        try {
+            bukkitTask.setSpigotTask(Bukkit.getScheduler().runTask(plugin, wrapped));
+            return bukkitTask;
+        } catch (Throwable t) {
+            untrackTask(bukkitTask);
+            throw t;
+        }
     }
 
     public static org.bukkit.scheduler.BukkitTask runEntitySync(Plugin plugin, org.bukkit.entity.Entity entity, Runnable runnable) {
@@ -131,19 +145,30 @@ public class FoliaScheduler {
                 untrackTask(bukkitTask);
             }
         };
+        Runnable retired = () -> untrackTask(bukkitTask);
         if (IS_FOLIA && entityGetSchedulerMethod != null && entitySchedulerRunMethod != null) {
             try {
                 Object entityScheduler = entityGetSchedulerMethod.invoke(entity);
                 java.util.function.Consumer<Object> consumer = task -> wrapped.run();
-                Object scheduledTask = entitySchedulerRunMethod.invoke(entityScheduler, plugin, consumer, null);
-                bukkitTask.setFoliaTask(scheduledTask);
+                Object scheduledTask = entitySchedulerRunMethod.invoke(entityScheduler, plugin, consumer, retired);
+                if (scheduledTask == null) {
+                    // Entity already retired before scheduling; untrack immediately
+                    untrackTask(bukkitTask);
+                } else {
+                    bukkitTask.setFoliaTask(scheduledTask);
+                }
                 return bukkitTask;
             } catch (Exception e) {
                 // Fallback to Spigot / Paper scheduler if reflection fails
             }
         }
-        bukkitTask.setSpigotTask(Bukkit.getScheduler().runTask(plugin, wrapped));
-        return bukkitTask;
+        try {
+            bukkitTask.setSpigotTask(Bukkit.getScheduler().runTask(plugin, wrapped));
+            return bukkitTask;
+        } catch (Throwable t) {
+            untrackTask(bukkitTask);
+            throw t;
+        }
     }
 
     public static org.bukkit.scheduler.BukkitTask runLater(Plugin plugin, Runnable runnable, long ticks) {
@@ -167,8 +192,13 @@ public class FoliaScheduler {
                 plugin.getLogger().warning("Folia GlobalRegionScheduler error, falling back: " + e.getMessage());
             }
         }
-        bukkitTask.setSpigotTask(Bukkit.getScheduler().runTaskLater(plugin, wrapped, ticks));
-        return bukkitTask;
+        try {
+            bukkitTask.setSpigotTask(Bukkit.getScheduler().runTaskLater(plugin, wrapped, ticks));
+            return bukkitTask;
+        } catch (Throwable t) {
+            untrackTask(bukkitTask);
+            throw t;
+        }
     }
 
     public static org.bukkit.scheduler.BukkitTask runLaterAsync(Plugin plugin, Runnable runnable, long ticks) {
@@ -192,8 +222,13 @@ public class FoliaScheduler {
                 plugin.getLogger().warning("Folia AsyncScheduler error, falling back: " + e.getMessage());
             }
         }
-        bukkitTask.setSpigotTask(Bukkit.getScheduler().runTaskLaterAsynchronously(plugin, wrapped, ticks));
-        return bukkitTask;
+        try {
+            bukkitTask.setSpigotTask(Bukkit.getScheduler().runTaskLaterAsynchronously(plugin, wrapped, ticks));
+            return bukkitTask;
+        } catch (Throwable t) {
+            untrackTask(bukkitTask);
+            throw t;
+        }
     }
 
     public static org.bukkit.scheduler.BukkitTask runTimerAsync(Plugin plugin, Runnable runnable, long delayTicks, long periodTicks) {

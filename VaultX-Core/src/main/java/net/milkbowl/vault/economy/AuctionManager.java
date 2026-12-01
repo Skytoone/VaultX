@@ -45,7 +45,11 @@ public class AuctionManager implements Listener, VaultAuctionAPI {
         LocalFailoverManager failover = LocalFailoverManager.getInstance();
         if (failover != null) {
             Map<String, VaultAuctionAPI.AuctionListing> loaded = failover.loadAllAuctions();
-            activeAuctions.putAll(loaded);
+            for (Map.Entry<String, VaultAuctionAPI.AuctionListing> entry : loaded.entrySet()) {
+                if (entry.getValue() != null && !entry.getValue().isClosed()) {
+                    activeAuctions.put(entry.getKey(), entry.getValue());
+                }
+            }
         }
     }
 
@@ -298,7 +302,8 @@ public class AuctionManager implements Listener, VaultAuctionAPI {
                         listing.auctionId(), listing.sellerUuid(), listing.item(), listing.currency(),
                         listing.startingPrice(), listing.currentBid(), listing.highestBidderUuid(), listing.durationMs(), listing.expiresAtMs(), true
                 );
-                activeAuctions.put(auctionId, closedListing);
+                // Evict closed auction (and its full ItemStack NBT) from RAM immediately after persisting to DB
+                activeAuctions.remove(auctionId);
 
                 LocalFailoverManager failover = LocalFailoverManager.getInstance();
                 if (failover != null) {

@@ -534,4 +534,33 @@ class VaultXCoreFixesTest {
         assertTrue(totalReturned <= spent2 + 1e-3,
                 "Forex split-sell arbitrage must NEVER profit: spent=" + spent2 + ", returned=" + totalReturned);
     }
+
+    @Test
+    void testCryptoInvalidateClearsWalletAndExpiredCooldown() {
+        YamlConfiguration cfg = new YamlConfiguration();
+        cfg.set("crypto.enabled", true);
+        cfg.set("crypto.mining-enabled", true);
+        cfg.set("crypto.mining-cooldown-seconds", 0L);
+        when(plugin.getConfig()).thenReturn(cfg);
+
+        CryptoManager crypto = new CryptoManager(plugin);
+        try {
+            OfflinePlayer player = mock(OfflinePlayer.class);
+            UUID pid = UUID.randomUUID();
+            when(player.getUniqueId()).thenReturn(pid);
+
+            assertTrue(crypto.mineTokensAsync(player, "ETH", 5.0, executor).join().transactionSuccess());
+            assertEquals(5.0, crypto.getCachedBalance(pid, "ETH"), 0.0001);
+
+            // Quit invalidation persists to DB and evicts from RAM
+            crypto.invalidatePlayer(pid);
+            assertEquals(0.0, crypto.getCachedBalance(pid, "ETH"), 0.0001);
+
+            // Re-warming reloads persisted balance from DB
+            crypto.warmPlayer(pid);
+            assertEquals(5.0, crypto.getCachedBalance(pid, "ETH"), 0.0001);
+        } finally {
+            crypto.saveAllAndClear();
+        }
+    }
 }

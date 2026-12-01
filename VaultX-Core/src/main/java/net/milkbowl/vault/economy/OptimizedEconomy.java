@@ -38,7 +38,8 @@ public class OptimizedEconomy implements MultiCurrencyEconomy {
     private final Economy delegate;
     private final boolean debugTransactions;
     private final Plugin plugin;
-    private final ExecutorService asyncExecutor = Executors.newVirtualThreadPerTaskExecutor();
+    private final ExecutorService asyncExecutor;
+    private final boolean ownsAsyncExecutor;
 
     public ExecutorService getAsyncExecutor() {
         return asyncExecutor;
@@ -80,6 +81,13 @@ public class OptimizedEconomy implements MultiCurrencyEconomy {
         this.debugTransactions = debugTransactions;
         this.delegate = delegate;
         var registry = net.milkbowl.vault.Vault.getServiceRegistry();
+        if (registry != null) {
+            this.asyncExecutor = registry.getSharedAsyncExecutor();
+            this.ownsAsyncExecutor = false;
+        } else {
+            this.asyncExecutor = Executors.newVirtualThreadPerTaskExecutor();
+            this.ownsAsyncExecutor = true;
+        }
         this.cryptoManager = registry != null ? registry.getCryptoManager() : null;
         this.auctionManager = registry != null ? registry.getAuctionManager() : null;
         this.stakingManager = registry != null ? registry.getStakingManager() : null;
@@ -237,14 +245,16 @@ public class OptimizedEconomy implements MultiCurrencyEconomy {
     public void shutdown() {
         balanceCacheManager.shutdown();
 
-        // Graceful thread pool shutdown (shared singletons are shut down by ServiceRegistry.shutdownAll)
-        try {
-            asyncExecutor.shutdown();
-            if (!asyncExecutor.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS)) {
+        // Only shut down the executor if this instance created a private fallback (shared executor is closed by ServiceRegistry)
+        if (ownsAsyncExecutor) {
+            try {
+                asyncExecutor.shutdown();
+                if (!asyncExecutor.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS)) {
+                    asyncExecutor.shutdownNow();
+                }
+            } catch (Exception ignored) {
                 asyncExecutor.shutdownNow();
             }
-        } catch (Exception ignored) {
-            asyncExecutor.shutdownNow();
         }
 
         bankEconomyService.clear();

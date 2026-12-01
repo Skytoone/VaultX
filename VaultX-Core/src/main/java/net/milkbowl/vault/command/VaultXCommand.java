@@ -235,6 +235,10 @@ public class VaultXCommand implements CommandExecutor, TabCompleter {
         if (normalizedKey.equals("default")) {
             return "default";
         }
+        // Bound cache size against arbitrary user-supplied currency arguments
+        if (displayNameCache.size() > 256 && !displayNameCache.containsKey(normalizedKey)) {
+            displayNameCache.clear();
+        }
         return displayNameCache.computeIfAbsent(normalizedKey, key -> {
             org.bukkit.configuration.ConfigurationSection symbols = plugin.getConfig()
                     .getConfigurationSection("currency-exchange.symbols");

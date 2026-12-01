@@ -34,7 +34,11 @@ public class StakingManager implements VaultStakingAPI {
         LocalFailoverManager failover = LocalFailoverManager.getInstance();
         if (failover != null) {
             Map<String, VaultStakingAPI.StakeDeposit> loaded = failover.loadAllStakes();
-            activeStakes.putAll(loaded);
+            for (Map.Entry<String, VaultStakingAPI.StakeDeposit> entry : loaded.entrySet()) {
+                if (entry.getValue() != null && !entry.getValue().isClaimed()) {
+                    activeStakes.put(entry.getKey(), entry.getValue());
+                }
+            }
         }
     }
 
@@ -142,7 +146,8 @@ public class StakingManager implements VaultStakingAPI {
                                 deposit.depositId(), deposit.playerUuid(), deposit.currency(), deposit.principal(),
                                 deposit.interestRate(), deposit.stakedAtMs(), deposit.lockPeriodMs(), true, true
                         );
-                        activeStakes.put(depositId, updated);
+                        // Evict claimed stake from RAM after persisting claimed status to DB
+                        activeStakes.remove(depositId);
 
                         LocalFailoverManager failover = LocalFailoverManager.getInstance();
                         if (failover != null && plugin != null) {

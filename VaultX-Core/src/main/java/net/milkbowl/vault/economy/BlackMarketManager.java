@@ -36,7 +36,7 @@ public class BlackMarketManager implements VaultBlackMarketAPI {
     public BlackMarketManager(Plugin plugin) {
         this.plugin = plugin;
         this.itemHandler = new BlackMarketItemHandler(plugin);
-        loadAllFromDb();
+        // Dirty balances are lazy-loaded per player on demand to avoid loading all offline accounts into RAM
     }
 
     private void loadAllFromDb() {

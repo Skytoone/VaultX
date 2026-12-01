@@ -46,10 +46,15 @@ public class UUIDCache implements Listener {
         if (oldUuid != null && !oldUuid.equals(uuid)) {
             uuidToName.remove(oldUuid);
         }
-        uuidToName.put(uuid, name);
+        String oldName = uuidToName.put(uuid, name);
 
-        accessOrderNameQueue.add(lowerName);
-        accessOrderUuidQueue.add(uuid);
+        // Only track newly inserted keys in eviction queues to prevent unbounded duplicate growth
+        if (oldUuid == null) {
+            accessOrderNameQueue.add(lowerName);
+        }
+        if (oldName == null) {
+            accessOrderUuidQueue.add(uuid);
+        }
 
         while (nameToUuid.size() > maxCacheSize && !accessOrderNameQueue.isEmpty()) {
             String oldestName = accessOrderNameQueue.poll();
@@ -68,6 +73,14 @@ public class UUIDCache implements Listener {
                     nameToUuid.remove(removedName.toLowerCase());
                 }
             }
+        }
+        // Hard safety belt against stale queue drift
+        int maxQueueSize = Math.max(1000, maxCacheSize * 2);
+        while (accessOrderNameQueue.size() > maxQueueSize) {
+            accessOrderNameQueue.poll();
+        }
+        while (accessOrderUuidQueue.size() > maxQueueSize) {
+            accessOrderUuidQueue.poll();
         }
     }
 

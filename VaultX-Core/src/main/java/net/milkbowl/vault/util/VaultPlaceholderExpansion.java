@@ -273,6 +273,10 @@ public class VaultPlaceholderExpansion extends PlaceholderExpansion implements L
         if (redis != null && redis.isOnline()) {
             leaderboard = redis.getLeaderboard(currency);
             if (leaderboard != null && !leaderboard.isEmpty()) {
+                if (cachedLeaderboards.size() > 64 && !cachedLeaderboards.containsKey(currency)) {
+                    cachedLeaderboards.clear();
+                    leaderboardLastRefresh.clear();
+                }
                 cachedLeaderboards.put(currency, leaderboard);
             }
         }
@@ -289,6 +293,10 @@ public class VaultPlaceholderExpansion extends PlaceholderExpansion implements L
                         if (fm != null) {
                             var localTop = fm.getLocalLeaderboard(targetCurrency, fetchLimit);
                             if (localTop != null) {
+                                if (cachedLeaderboards.size() > 64 && !cachedLeaderboards.containsKey(targetCurrency)) {
+                                    cachedLeaderboards.clear();
+                                    leaderboardLastRefresh.clear();
+                                }
                                 cachedLeaderboards.put(targetCurrency, localTop);
                             }
                         }

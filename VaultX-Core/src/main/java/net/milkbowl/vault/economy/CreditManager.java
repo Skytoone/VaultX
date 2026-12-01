@@ -19,7 +19,7 @@ public class CreditManager implements VaultCreditAPI {
 
     public CreditManager(Plugin plugin) {
         this.plugin = plugin;
-        loadAllFromDb();
+        // Credit accounts are lazy-loaded per player on demand to keep RAM footprint bounded
     }
 
     public Plugin getPlugin() {

@@ -529,14 +529,21 @@ public class Vault extends JavaPlugin {
                         econ.invalidateCache(event.getPlayer());
                     }
                 }
+                UUID quitUuid = event.getPlayer().getUniqueId();
                 if (serviceRegistry.getFirewall() != null) {
                     serviceRegistry.getFirewall().invalidateCache(event.getPlayer());
                 }
                 if (serviceRegistry.getBlackMarketManager() != null) {
-                    serviceRegistry.getBlackMarketManager().cleanupPlayer(event.getPlayer().getUniqueId());
+                    serviceRegistry.getBlackMarketManager().cleanupPlayer(quitUuid);
                 }
                 if (serviceRegistry.getDiscordManager() != null) {
-                    serviceRegistry.getDiscordManager().cleanupPlayer(event.getPlayer().getUniqueId());
+                    serviceRegistry.getDiscordManager().cleanupPlayer(quitUuid);
+                }
+                if (serviceRegistry.getCryptoManager() != null) {
+                    serviceRegistry.getCryptoManager().invalidatePlayer(quitUuid);
+                }
+                if (serviceRegistry.getCreditManager() != null) {
+                    serviceRegistry.getCreditManager().invalidatePlayer(quitUuid);
                 }
             }
 
@@ -547,6 +554,9 @@ public class Vault extends JavaPlugin {
                     if (econ != null) {
                         econ.warmCache(uuid);
                     }
+                }
+                if (serviceRegistry.getCryptoManager() != null) {
+                    serviceRegistry.getCryptoManager().warmPlayer(uuid);
                 }
             }
 

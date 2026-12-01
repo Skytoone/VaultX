@@ -21,7 +21,7 @@ public class CryptoManager implements VaultCryptoAPI {
 
     public CryptoManager(Plugin plugin) {
         this.plugin = plugin;
-        loadAllFromDb();
+        // Wallets are lazy-loaded per player on demand to avoid loading all offline accounts into RAM at boot
     }
 
     public void loadAllFromDb() {
@@ -209,9 +209,21 @@ public class CryptoManager implements VaultCryptoAPI {
         }
     }
 
+    public void warmPlayer(UUID uuid) {
+        if (uuid != null) {
+            getOrLoadPlayerWallets(uuid);
+        }
+    }
+
     public void invalidatePlayer(UUID uuid) {
+        if (uuid == null) return;
         savePlayerWallet(uuid);
         cryptoWallets.remove(uuid);
+        long cooldownMs = (plugin != null ? plugin.getConfig().getLong("crypto.mining-cooldown-seconds", 60L) : 60L) * 1000L;
+        Long lastMine = lastMineTimestamps.get(uuid);
+        if (lastMine != null && (System.currentTimeMillis() - lastMine) >= cooldownMs) {
+            lastMineTimestamps.remove(uuid);
+        }
     }
 
     public void saveAllAndClear() {
@@ -225,6 +237,7 @@ public class CryptoManager implements VaultCryptoAPI {
             }
         }
         cryptoWallets.clear();
+        lastMineTimestamps.clear();
     }
 
     @Override
