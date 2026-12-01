@@ -32,6 +32,7 @@ public class LoansGUIView {
 
     private final Plugin plugin;
     private final Map<UUID, Integer> playerPages = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.Set<String> activeLoanRepayments = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     public LoansGUIView(Plugin plugin) {
         this.plugin = plugin;
@@ -214,10 +215,15 @@ public class LoansGUIView {
                 return;
 
             final LoanRecord finalActive = active;
-            final double dbBankBal = fm.getBankBalance(active.bankName);
+            if (!activeLoanRepayments.add(finalActive.id)) {
+                return;
+            }
 
             FoliaScheduler.runEntitySync(plugin, player, () -> {
-                if (!player.isOnline()) return;
+                if (!player.isOnline()) {
+                    activeLoanRepayments.remove(finalActive.id);
+                    return;
+                }
                 double repaymentAmount;
                 boolean payFull = event.isShiftClick();
                 double installment = (finalActive.principal * (1.0 + finalActive.interestRate)) / 10.0;
@@ -232,23 +238,30 @@ public class LoansGUIView {
                     player.sendMessage(Vault.getMessage("commands.loan.repay-insufficient", "§cYou do not have enough funds for this repayment (Requires: %amount%).")
                             .replace("%amount%", econ.format(repaymentAmount)));
                     VaultXVisuals.playFailureSound(player);
+                    activeLoanRepayments.remove(finalActive.id);
                     return;
                 }
 
                 final double finalRepaymentAmount = repaymentAmount;
                 EconomyResponse wRes = econ.withdrawPlayer(player, repaymentAmount);
                 if (wRes.transactionSuccess()) {
-                    econ.bankDeposit(finalActive.bankName, repaymentAmount);
-
-                    double newBankBal = dbBankBal + repaymentAmount;
+                    EconomyResponse bDep = econ.bankDeposit(finalActive.bankName, repaymentAmount);
+                    boolean externalEcon = !(econ instanceof net.milkbowl.vault.economy.OptimizedEconomy);
+                    double authoritativeBankBal = bDep != null ? bDep.balance : 0.0;
                     double newRemaining = Math.max(0.0, finalActive.remaining - repaymentAmount);
                     String newStatus = newRemaining <= 0.0 ? "PAID" : "ACTIVE";
 
                     FoliaScheduler.runAsync(plugin, () -> {
-                        fm.saveBankBalance(finalActive.bankName, newBankBal);
-                        fm.updateLoanRemaining(finalActive.id, newRemaining, newStatus);
-                        fm.savePlayerTransaction(player.getUniqueId(), "WITHDRAW_LOAN_REPAY", "default", finalRepaymentAmount,
-                                finalActive.bankName.toUpperCase());
+                        try {
+                            if (externalEcon && bDep != null && bDep.transactionSuccess()) {
+                                fm.saveBankBalance(finalActive.bankName, authoritativeBankBal);
+                            }
+                            fm.updateLoanRemaining(finalActive.id, newRemaining, newStatus);
+                            fm.savePlayerTransaction(player.getUniqueId(), "WITHDRAW_LOAN_REPAY", "default", finalRepaymentAmount,
+                                    finalActive.bankName.toUpperCase());
+                        } finally {
+                            activeLoanRepayments.remove(finalActive.id);
+                        }
                     });
 
                     player.sendMessage(Vault.getMessage("commands.loan.repay-success", "§a§l✔ §aRepayment of %amount% successfully made for the loan!")
@@ -258,6 +271,7 @@ public class LoansGUIView {
                     player.sendMessage(Vault.getMessage("commands.loan.repay-failed", "§cTransaction failed: %error%")
                             .replace("%error%", wRes.errorMessage));
                     VaultXVisuals.playFailureSound(player);
+                    activeLoanRepayments.remove(finalActive.id);
                 }
             });
         });

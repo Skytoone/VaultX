@@ -446,4 +446,29 @@ class VaultXCoreFixesTest {
             bm.close();
         }
     }
+
+    @Test
+    void testCryptoCachedBalanceReturnsRealBalanceSynchronously() {
+        YamlConfiguration cfg = new YamlConfiguration();
+        cfg.set("crypto.enabled", true);
+        cfg.set("crypto.mining-enabled", true);
+        cfg.set("crypto.difficulty", 1.0);
+        when(plugin.getConfig()).thenReturn(cfg);
+
+        CryptoManager crypto = new CryptoManager(plugin);
+        try {
+            OfflinePlayer player = mock(OfflinePlayer.class);
+            UUID pid = UUID.randomUUID();
+            when(player.getUniqueId()).thenReturn(pid);
+
+            assertEquals(0.0, crypto.getCachedBalance(pid, "BTC"), 0.0001);
+            EconomyResponse mined = crypto.mineTokensAsync(player, "btc", 2.5, executor).join();
+            assertTrue(mined.transactionSuccess());
+            // Case-insensitive, non-blocking synchronous lookup for PlaceholderAPI
+            assertEquals(2.5, crypto.getCachedBalance(pid, "btc"), 0.0001);
+            assertEquals(2.5, crypto.getCachedBalance(pid, "BTC"), 0.0001);
+        } finally {
+            crypto.saveAllAndClear();
+        }
+    }
 }

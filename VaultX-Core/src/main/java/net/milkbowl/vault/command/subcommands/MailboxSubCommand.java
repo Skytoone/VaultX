@@ -40,6 +40,11 @@ public class MailboxSubCommand implements SubCommand {
             return true;
         }
 
+        if (Vault.getMailboxManager() == null) {
+            sender.sendMessage(parent.getMsg("commands.mailbox.disabled", "§cMailbox module is disabled."));
+            return true;
+        }
+
         if (args.length == 1) {
             if (Vault.getVaultXGUI() != null) {
                 Vault.getVaultXGUI().openMailbox(player);
@@ -51,7 +56,7 @@ public class MailboxSubCommand implements SubCommand {
 
         String sub = args[1].toLowerCase();
         if (sub.equals("list")) {
-            sender.sendMessage(parent.getMsg("commands.mailbox.fetching", "§eRécupération de vos messages en attente..."));
+            sender.sendMessage(parent.getMsg("commands.mailbox.fetching", "§eFetching your pending messages..."));
             parent.runAsync(() -> {
                 List<net.milkbowl.vault.redis.LocalFailoverManager.MailRecord> mails = Vault.getMailboxManager().getPendingMail(player.getUniqueId());
                 parent.runSync(() -> {
@@ -82,6 +87,11 @@ public class MailboxSubCommand implements SubCommand {
 
     @Override
     public List<String> tabComplete(CommandSender sender, String label, String[] args) {
+        if (args.length == 2) {
+            return java.util.Arrays.asList("list", "claim", "claimall").stream()
+                    .filter(s -> s.startsWith(args[1].toLowerCase()))
+                    .collect(java.util.stream.Collectors.toList());
+        }
         return Collections.emptyList();
     }
 }

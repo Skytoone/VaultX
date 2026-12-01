@@ -25,6 +25,7 @@ import static net.milkbowl.vault.gui.view.GUIHelper.*;
 public class StocksGUIView {
 
     private final Plugin plugin;
+    private final java.util.Set<String> activeBankShareTx = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     public StocksGUIView(Plugin plugin) {
         this.plugin = plugin;
@@ -196,6 +197,10 @@ public class StocksGUIView {
                 return;
 
             final double finalAmt = amount;
+            final String playerLockKey = player.getUniqueId() + ":slot:" + slot;
+            if (!activeBankShareTx.add(playerLockKey)) {
+                return;
+            }
 
             FoliaScheduler.runAsync(plugin, () -> {
                 List<String> playerBanks = fm.getBanksForPlayer(player.getUniqueId());
@@ -209,7 +214,10 @@ public class StocksGUIView {
                         bankName = display.substring(8).toLowerCase();
                     }
                 }
-                if (bankName == null) return;
+                if (bankName == null) {
+                    activeBankShareTx.remove(playerLockKey);
+                    return;
+                }
                 final String finalBank = bankName;
 
                 double dbBankBal = fm.getBankBalance(finalBank);
@@ -217,7 +225,10 @@ public class StocksGUIView {
                 double currentShares = fm.getPlayerStockShares(player.getUniqueId(), "bank:" + finalBank);
 
                 FoliaScheduler.runEntitySync(plugin, player, () -> {
-                    if (!player.isOnline()) return;
+                    if (!player.isOnline()) {
+                        activeBankShareTx.remove(playerLockKey);
+                        return;
+                    }
                     double bankBal = econ.bankBalance(finalBank).balance;
                     if (bankBal == 0.0 && !econ.bankBalance(finalBank).transactionSuccess()) {
                         bankBal = dbBankBal;
@@ -231,6 +242,7 @@ public class StocksGUIView {
                             player.sendMessage(Vault.getMessage("commands.stocks.insufficient-funds", "§cYou do not have enough funds (Cost: %cost%).")
                                     .replace("%cost%", econ.format(cost)));
                             VaultXVisuals.playFailureSound(player);
+                            activeBankShareTx.remove(playerLockKey);
                             return;
                         }
 
@@ -238,20 +250,36 @@ public class StocksGUIView {
                             player.sendMessage(Vault.getMessage("commands.stocks.bank-outstanding-limit",
                                     "§cCannot buy: global limit of 100 bank shares reached."));
                             VaultXVisuals.playFailureSound(player);
+                            activeBankShareTx.remove(playerLockKey);
                             return;
                         }
 
                         EconomyResponse wRes = econ.withdrawPlayer(player, cost);
                         if (wRes.transactionSuccess()) {
-                            econ.bankDeposit(finalBank, cost);
-                            double newBankBal = bankBal + cost;
+                            EconomyResponse bDep = econ.bankDeposit(finalBank, cost);
+                            if (bDep == null || !bDep.transactionSuccess()) {
+                                econ.depositPlayer(player, cost);
+                                player.sendMessage(Vault.getMessage("commands.stocks.pay-failed", "&cPayment failed: %error%")
+                                        .replace("%error%", bDep != null && bDep.errorMessage != null ? bDep.errorMessage : "Bank deposit failed"));
+                                VaultXVisuals.playFailureSound(player);
+                                activeBankShareTx.remove(playerLockKey);
+                                return;
+                            }
                             double newShares = currentShares + finalAmt;
+                            boolean externalEcon = !(econ instanceof net.milkbowl.vault.economy.OptimizedEconomy);
+                            double authoritativeBankBal = bDep.balance;
 
                             FoliaScheduler.runAsync(plugin, () -> {
-                                fm.saveBankBalance(finalBank, newBankBal);
-                                fm.updatePlayerStockShares(player.getUniqueId(), "bank:" + finalBank, newShares);
-                                fm.savePlayerTransaction(player.getUniqueId(), "WITHDRAW_BANK_SHARE_BUY", "default", cost,
-                                        finalBank.toUpperCase());
+                                try {
+                                    if (externalEcon) {
+                                        fm.saveBankBalance(finalBank, authoritativeBankBal);
+                                    }
+                                    fm.updatePlayerStockShares(player.getUniqueId(), "bank:" + finalBank, newShares);
+                                    fm.savePlayerTransaction(player.getUniqueId(), "WITHDRAW_BANK_SHARE_BUY", "default", cost,
+                                            finalBank.toUpperCase());
+                                } finally {
+                                    activeBankShareTx.remove(playerLockKey);
+                                }
                             });
 
                             player.sendMessage(Vault.getMessage("commands.stocks.bank-buy-success", "§a§l✔ §aSuccessfully purchased %amount% shares of bank %bank%!")
@@ -262,12 +290,14 @@ public class StocksGUIView {
                             player.sendMessage(Vault.getMessage("commands.stocks.pay-failed", "&cPayment failed: %error%")
                                     .replace("%error%", wRes.errorMessage));
                             VaultXVisuals.playFailureSound(player);
+                            activeBankShareTx.remove(playerLockKey);
                         }
                     } else { // sell
                         if (currentShares < finalAmt) {
                             player.sendMessage(Vault.getMessage("commands.stocks.insufficient-shares", "§cYou do not own enough shares (Available: %available%).")
                                     .replace("%available%", String.valueOf(currentShares)));
                             VaultXVisuals.playFailureSound(player);
+                            activeBankShareTx.remove(playerLockKey);
                             return;
                         }
 
@@ -276,31 +306,63 @@ public class StocksGUIView {
                             player.sendMessage(Vault.getMessage("commands.stocks.bank-insufficient-liquidity",
                                     "§cThe bank does not have enough liquidity to buy back your shares."));
                             VaultXVisuals.playFailureSound(player);
+                            activeBankShareTx.remove(playerLockKey);
                             return;
                         }
 
-                        EconomyResponse wRes = econ.bankWithdraw(finalBank, payout);
-                        if (wRes.transactionSuccess()) {
-                            econ.depositPlayer(player, payout);
-                            double newBankBal = Math.max(0.0, bankBal - payout);
-                            double newShares = currentShares - finalAmt;
-
-                            FoliaScheduler.runAsync(plugin, () -> {
-                                fm.saveBankBalance(finalBank, newBankBal);
-                                fm.updatePlayerStockShares(player.getUniqueId(), "bank:" + finalBank, newShares);
-                                fm.savePlayerTransaction(player.getUniqueId(), "DEPOSIT_BANK_SHARE_SELL", "default", payout,
-                                        finalBank.toUpperCase());
+                        double newShares = Math.max(0.0, currentShares - finalAmt);
+                        // Persist share deduction BEFORE paying out to prevent duplication on spam/crash
+                        FoliaScheduler.runAsync(plugin, () -> {
+                            fm.updatePlayerStockShares(player.getUniqueId(), "bank:" + finalBank, newShares);
+                            FoliaScheduler.runEntitySync(plugin, player, () -> {
+                                try {
+                                    EconomyResponse wRes = econ.bankWithdraw(finalBank, payout);
+                                    if (wRes != null && wRes.transactionSuccess()) {
+                                        EconomyResponse depRes = econ.depositPlayer(player, payout);
+                                        if (depRes != null && depRes.transactionSuccess()) {
+                                            boolean externalEcon = !(econ instanceof net.milkbowl.vault.economy.OptimizedEconomy);
+                                            double authoritativeBankBal = Math.max(0.0, wRes.balance);
+                                            FoliaScheduler.runAsync(plugin, () -> {
+                                                try {
+                                                    if (externalEcon) {
+                                                        fm.saveBankBalance(finalBank, authoritativeBankBal);
+                                                    }
+                                                    fm.savePlayerTransaction(player.getUniqueId(), "DEPOSIT_BANK_SHARE_SELL", "default", payout,
+                                                            finalBank.toUpperCase());
+                                                } finally {
+                                                    activeBankShareTx.remove(playerLockKey);
+                                                }
+                                            });
+                                            if (player.isOnline()) {
+                                                player.sendMessage(Vault.getMessage("commands.stocks.bank-sell-success", "§a§l✔ §aSuccessfully sold %amount% shares of bank %bank%!")
+                                                        .replace("%amount%", String.valueOf(finalAmt))
+                                                        .replace("%bank%", finalBank.toUpperCase()));
+                                                openStocks(player);
+                                            }
+                                            return;
+                                        }
+                                        // Rollback bank withdraw on player deposit failure
+                                        econ.bankDeposit(finalBank, payout);
+                                    }
+                                    // Rollback share deduction on failure
+                                    FoliaScheduler.runAsync(plugin, () -> {
+                                        try {
+                                            double nowShares = fm.getPlayerStockShares(player.getUniqueId(), "bank:" + finalBank);
+                                            fm.updatePlayerStockShares(player.getUniqueId(), "bank:" + finalBank, nowShares + finalAmt);
+                                        } finally {
+                                            activeBankShareTx.remove(playerLockKey);
+                                        }
+                                    });
+                                    if (player.isOnline()) {
+                                        player.sendMessage(Vault.getMessage("commands.stocks.buyback-failed", "&cBuyback failed: %error%")
+                                                .replace("%error%", wRes != null && wRes.errorMessage != null ? wRes.errorMessage : "Transaction failed"));
+                                        VaultXVisuals.playFailureSound(player);
+                                    }
+                                } catch (Exception ex) {
+                                    activeBankShareTx.remove(playerLockKey);
+                                }
                             });
-
-                            player.sendMessage(Vault.getMessage("commands.stocks.bank-sell-success", "§a§l✔ §aSuccessfully sold %amount% shares of bank %bank%!")
-                                    .replace("%amount%", String.valueOf(finalAmt))
-                                    .replace("%bank%", finalBank.toUpperCase()));
-                            openStocks(player);
-                        } else {
-                            player.sendMessage(Vault.getMessage("commands.stocks.buyback-failed", "&cBuyback failed: %error%")
-                                    .replace("%error%", wRes.errorMessage));
-                            VaultXVisuals.playFailureSound(player);
-                        }
+                        });
                     }
                 });
             });

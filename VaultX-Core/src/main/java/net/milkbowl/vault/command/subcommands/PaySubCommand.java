@@ -159,7 +159,8 @@ public class PaySubCommand implements SubCommand {
                 }
 
                 if (Vault.getFirewall() != null) {
-                    double rate = Vault.getExchangeRateManager().getRate(currency);
+                    double rate = Vault.getExchangeRateManager() != null
+                            ? Vault.getExchangeRateManager().getRate(currency) : 1.0;
                     double amountInDefault = amount * rate;
                     Vault.getFirewall().recordTransfer(player, target, amountInDefault);
                 }

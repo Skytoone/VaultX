@@ -147,7 +147,7 @@ public class DashboardGUIView {
             if (Vault.getDiscordManager() != null) {
                 String code = Vault.getDiscordManager().generateLinkCode(player.getUniqueId());
                 if (code == null) {
-                    player.sendMessage(Vault.getMessage("discord.link-code-ratelimit", "&c[Discord] &fVeuillez attendre 1 minute avant de générer un nouveau code."));
+                    player.sendMessage(Vault.getMessage("discord.link-code-ratelimit", "&c[Discord] &fPlease wait 1 minute before generating a new code."));
                 } else {
                     long expire = plugin.getConfig().getLong("discord.account-linking.link-code-expire-minutes", 10);
                     player.sendMessage(Vault.getMessage("discord.link-code-generated", "&a&l[Discord] &fYour verification link code is: &e&l%code% &7(expires in %expire% minutes).")

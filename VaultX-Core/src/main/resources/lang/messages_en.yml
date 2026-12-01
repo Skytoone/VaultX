@@ -40,6 +40,7 @@ commands:
     converting: "&eConverting..."
     rates-usage: "&cUsage: /vaultx exchange <from> <to> <amount> or rates"
   mailbox:
+    disabled: "&cMailbox module is disabled."
     only-players: "&cOnly players can manage their mailbox."
     usage: "&cUsage: /vaultx mailbox [claim/claimall/list]"
     empty: "&cYour mailbox is empty."
@@ -220,6 +221,12 @@ commands:
     usage: "&cUsage: /vaultx payoffline <player> <currency> <amount> [reason]"
     success: "&aSuccessfully sent offline payment of &e%amount% %currency% &ato &e%player%&a!"
     failed: "&cFailed to send offline payment."
+  booster:
+    disabled: "&cBooster module is unavailable."
+    usage: "&cUsage: /vaultx booster <currency> <multiplier> <duration_ms|1h|30m>"
+    invalid-multiplier: "&cInvalid multiplier! Must be a positive number."
+    invalid-duration: "&cInvalid duration format! Use e.g. 1h, 30m, 60s, or milliseconds."
+    broadcast: "&a&l⚡ EVENT BOOSTER &f%multiplier%x multiplier activated for &e%currency%&f!"
   migrate:
     usage: "&cUsage: /vaultx migrate <sqlite-to-mysql|sqlite-to-postgres|essentials|playerpoints> [currency]"
     started: "&e&l[VaultX Migration] &eStarting migration &f%type%&e in the background..."
@@ -514,6 +521,7 @@ atm:
 atms:
   insufficient-fee: "&cYou do not have enough funds to pay the ATM fee of &e%fee%&c."
   fee-deducted: "&7An ATM transaction fee of &e%fee% &7was deducted."
+  fee-failed: "&cFailed to deduct ATM fee."
 
 escrow:
   disabled: "&cEscrow transactions are currently disabled."

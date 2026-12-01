@@ -197,6 +197,11 @@ public class ExchangeGUIView {
             String to = selectedTo.get(uuid);
 
             double finalAmount = amount;
+            if (Vault.getExchangeRateManager() == null) {
+                player.sendMessage(Vault.getMessage("commands.exchange.disabled", "§cCurrency exchange module is disabled."));
+                VaultXVisuals.playFailureSound(player);
+                return;
+            }
             ConversionResult res = Vault.getExchangeRateManager().convert(player, from, to, finalAmount);
             if (res.success) {
                 player.sendMessage(Vault.getMessage("commands.stocks.menu-confirm-success", "&a&l✔ &a%message%")

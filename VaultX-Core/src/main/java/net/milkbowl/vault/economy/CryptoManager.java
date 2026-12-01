@@ -73,6 +73,21 @@ public class CryptoManager implements VaultCryptoAPI {
         });
     }
 
+    /**
+     * Non-blocking synchronous lookup from the in-memory wallet cache (ideal for PlaceholderAPI).
+     */
+    public double getCachedBalance(UUID uuid, String cryptoName) {
+        if (uuid == null || cryptoName == null || cryptoName.trim().isEmpty()) {
+            return 0.0;
+        }
+        String safeCrypto = cryptoName.trim().toUpperCase();
+        Map<String, Double> wallet = cryptoWallets.get(uuid);
+        if (wallet == null) {
+            return 0.0;
+        }
+        return wallet.getOrDefault(safeCrypto, 0.0);
+    }
+
     public CompletableFuture<VaultCryptoAPI.CryptoWallet> getWalletAsync(OfflinePlayer player, String cryptoName, ExecutorService executor) {
         java.util.function.Supplier<VaultCryptoAPI.CryptoWallet> supplier = () -> {
             if (player == null) {

@@ -52,16 +52,18 @@ public class PhysicalEconomyListener implements Listener {
         Action action = event.getAction();
 
         // 1. Check ATM Signs (Main-hand only to prevent double opening)
-        if (action == Action.RIGHT_CLICK_BLOCK && !"OFF_HAND".equals(handName)) {
-            if (!plugin.getConfig().getBoolean("atms.enabled", true)) {
-                return;
-            }
+        if (action == Action.RIGHT_CLICK_BLOCK && !"OFF_HAND".equals(handName)
+                && plugin.getConfig().getBoolean("atms.enabled", true)) {
             Block block = event.getClickedBlock();
             if (block != null && block.getState() instanceof Sign) {
                 Sign sign = (Sign) block.getState();
                 if (isATMSign(sign.getLines())) {
                     event.setCancelled(true);
                     double fee = plugin.getConfig().getDouble("atms.transaction-fee", 0.0);
+                    if (Vault.getVaultXGUI() == null) {
+                        player.sendMessage(Vault.getMessage("commands.menu.gui-not-enabled", "§c§l[VaultX] §cThe GUI menu is not enabled."));
+                        return;
+                    }
                     if (fee > 0) {
                         Economy econ = getEconomy();
                         if (econ == null || econ.getBalance(player) < fee) {
@@ -70,22 +72,23 @@ public class PhysicalEconomyListener implements Listener {
                                     .replace("%fee%", feeFormatted));
                             return;
                         }
-                        econ.withdrawPlayer(player, fee);
+                        EconomyResponse feeRes = econ.withdrawPlayer(player, fee);
+                        if (feeRes == null || !feeRes.transactionSuccess()) {
+                            player.sendMessage(Vault.getMessage("atms.fee-failed", "§cFailed to deduct ATM fee."));
+                            return;
+                        }
                         player.sendMessage(Vault.getMessage("atms.fee-deducted", "§7An ATM transaction fee of §e%fee% §7was deducted.")
                                 .replace("%fee%", econ.format(fee)));
                     }
-                    if (Vault.getVaultXGUI() != null) {
-                        Vault.getVaultXGUI().openDashboard(player);
-                    } else {
-                        player.sendMessage(Vault.getMessage("commands.menu.gui-not-enabled", "§c§l[VaultX] §cThe GUI menu is not enabled."));
-                    }
+                    Vault.getVaultXGUI().openDashboard(player);
                     return;
                 }
             }
         }
 
         // 2. Check Check Redemption
-        if (action == Action.RIGHT_CLICK_AIR || action == Action.RIGHT_CLICK_BLOCK) {
+        if ((action == Action.RIGHT_CLICK_AIR || action == Action.RIGHT_CLICK_BLOCK)
+                && plugin.getConfig().getBoolean("checks.enabled", true)) {
             ItemStack item = event.getItem();
             if (item != null && item.getType() == Material.PAPER) {
                 String checkId = net.milkbowl.vault.economy.service.BankCheckService.extractCheckId(plugin, item);
@@ -216,6 +219,9 @@ public class PhysicalEconomyListener implements Listener {
 
     @EventHandler
     public void onSignChange(SignChangeEvent event) {
+        if (!plugin.getConfig().getBoolean("atms.enabled", true)) {
+            return;
+        }
         Player player = event.getPlayer();
         String[] lines = event.getLines();
 

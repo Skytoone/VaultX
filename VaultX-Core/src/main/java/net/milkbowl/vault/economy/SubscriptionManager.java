@@ -190,7 +190,7 @@ public class SubscriptionManager {
             OfflinePlayer targetPlayer = Bukkit.getOfflinePlayer(targetUuid);
             targetName = targetPlayer.getName() != null ? targetPlayer.getName() : "Unknown";
 
-            if (targetPlayer.isOnline() && targetPlayer.getPlayer() != null) {
+            if ((targetPlayer.isOnline() && targetPlayer.getPlayer() != null) || Vault.getMailboxManager() == null) {
                 EconomyResponse dRes;
                 if (currency.equals("default")) {
                     dRes = econ.depositPlayer(targetPlayer, sub.amount);
@@ -200,10 +200,12 @@ public class SubscriptionManager {
                 if (dRes.transactionSuccess()) {
                     depositSuccess = true;
                     Player onlineTarget = targetPlayer.getPlayer();
-                    onlineTarget.sendMessage(Vault.getMessage("subscriptions.payment-received",
-                            "§a§l[Subscription] §aYou received a subscription payment of §e%amount% §afrom §f%subscriber%§a.")
-                            .replace("%amount%", formatAmount(econ, sub.amount, currency))
-                            .replace("%subscriber%", subscriber.getName() != null ? subscriber.getName() : "Unknown"));
+                    if (onlineTarget != null && onlineTarget.isOnline()) {
+                        onlineTarget.sendMessage(Vault.getMessage("subscriptions.payment-received",
+                                "§a§l[Subscription] §aYou received a subscription payment of §e%amount% §afrom §f%subscriber%§a.")
+                                .replace("%amount%", formatAmount(econ, sub.amount, currency))
+                                .replace("%subscriber%", subscriber.getName() != null ? subscriber.getName() : "Unknown"));
+                    }
                 }
             } else {
                 Vault.getMailboxManager().sendOfflineMail(targetUuid,
@@ -285,7 +287,9 @@ public class SubscriptionManager {
         }
 
         String alertMsg = "Subscription to " + targetName + " suspended. Reason: " + reason;
-        Vault.getMailboxManager().sendOfflineMail(sub.subscriber, "Subscription System", alertMsg, 0.0, "default");
+        if (Vault.getMailboxManager() != null) {
+            Vault.getMailboxManager().sendOfflineMail(sub.subscriber, "Subscription System", alertMsg, 0.0, "default");
+        }
 
         if (subscriber.isOnline() && subscriber.getPlayer() != null) {
             subscriber.getPlayer().sendMessage(Vault.getMessage("subscriptions.billing-suspended",

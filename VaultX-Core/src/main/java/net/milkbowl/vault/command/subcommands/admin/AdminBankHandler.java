@@ -81,13 +81,27 @@ public class AdminBankHandler {
             return true;
         }
 
-        econ.bankWithdraw(treasuryAccount, amount);
-        econ.bankDeposit(bName, amount);
+        net.milkbowl.vault.economy.EconomyResponse wRes = econ.bankWithdraw(treasuryAccount, amount);
+        if (wRes == null || !wRes.transactionSuccess()) {
+            sender.sendMessage(parent.getMsg("commands.admin.subvention.insufficient-funds",
+                    "&cThe Public Treasury does not have enough funds (%amount% available).")
+                    .replace("%amount%", econ.format(treasuryBalance)));
+            return true;
+        }
+        net.milkbowl.vault.economy.EconomyResponse dRes = econ.bankDeposit(bName, amount);
+        if (dRes == null || !dRes.transactionSuccess()) {
+            econ.bankDeposit(treasuryAccount, amount);
+            sender.sendMessage(parent.getMsg("commands.admin.failure-action", "&c&l[VaultX] &cTransaction failed: %error%")
+                    .replace("%error%", dRes != null && dRes.errorMessage != null ? dRes.errorMessage : "Bank deposit failed"));
+            return true;
+        }
 
-        double currentTreasury = fm.getBankBalance(treasuryAccount);
-        fm.saveBankBalance(treasuryAccount, Math.max(0, currentTreasury - amount));
-        double currentBank = fm.getBankBalance(bName);
-        fm.saveBankBalance(bName, currentBank + amount);
+        // OptimizedEconomy already persists bank balances atomically in local_banks;
+        // only mirror authoritative balances for external economy providers to prevent 2x double-counting
+        if (!(econ instanceof net.milkbowl.vault.economy.OptimizedEconomy)) {
+            fm.saveBankBalance(treasuryAccount, Math.max(0.0, wRes.balance));
+            fm.saveBankBalance(bName, dRes.balance);
+        }
 
         sender.sendMessage(parent.getMsg("commands.admin.subvention.success",
                 "&a&l✔ &aSubvention of &e%amount% &agranted to bank &e%bank%&a.")

@@ -98,8 +98,10 @@ public class LoanManager {
                 }
 
                 net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
-                    for (Map.Entry<String, Double> entry : finalBankBalances.entrySet()) {
-                        failoverManager.saveBankBalance(entry.getKey(), entry.getValue());
+                    if (!(econ instanceof OptimizedEconomy)) {
+                        for (Map.Entry<String, Double> entry : finalBankBalances.entrySet()) {
+                            failoverManager.saveBankBalance(entry.getKey(), entry.getValue());
+                        }
                     }
                     for (Map.Entry<UUID, Double> entry : finalPlayerDebts.entrySet()) {
                         failoverManager.updatePlayerDebt(entry.getKey(), entry.getValue());

@@ -40,6 +40,7 @@ commands:
     converting: "&eConversion en cours..."
     rates-usage: "&cUtilisation : /vaultx exchange <source> <cible> <montant> ou rates"
   mailbox:
+    disabled: "&cLe module Boîte aux lettres est désactivé."
     only-players: "&cSeuls les joueurs peuvent gérer leur boîte aux lettres."
     usage: "&cUtilisation : /vaultx mailbox [claim/claimall/list]"
     empty: "&cVotre boîte aux lettres est vide."
@@ -220,6 +221,12 @@ commands:
     usage: "&cUtilisation : /vaultx payoffline <joueur> <devise> <montant> [raison]"
     success: "&aPaiement hors ligne de &e%amount% %currency% &aenvoyé à &e%player%&a !"
     failed: "&cÉchec de l'envoi du paiement hors ligne."
+  booster:
+    disabled: "&cLe module Booster est indisponible."
+    usage: "&cUtilisation : /vaultx booster <devise> <multiplicateur> <durée_ms|1h|30m>"
+    invalid-multiplier: "&cMultiplicateur invalide ! Il doit être strictement positif."
+    invalid-duration: "&cFormat de durée invalide ! Exemple : 1h, 30m, 60s ou millisecondes."
+    broadcast: "&a&l⚡ BOOSTER ÉVÉNEMENT &fMultiplicateur %multiplier%x activé pour &e%currency%&f !"
   migrate:
     usage: "&cUtilisation : /vaultx migrate <sqlite-to-mysql|sqlite-to-postgres|essentials|playerpoints> [devise]"
     started: "&e&l[VaultX Migration] &eDémarrage de la migration &f%type%&e en arrière-plan..."
@@ -514,6 +521,7 @@ atm:
 atms:
   insufficient-fee: "&cVous n'avez pas assez de fonds pour payer les frais d'ATM de &e%fee%&c."
   fee-deducted: "&7Des frais d'utilisation d'ATM de &e%fee% &7ont été prélevés."
+  fee-failed: "&cÉchec du prélèvement des frais d'ATM."
 
 escrow:
   disabled: "&cLes transactions escrow sont actuellement désactivées."

@@ -134,10 +134,8 @@ public class VaultPlaceholderExpansion extends PlaceholderExpansion implements L
             if (player == null) return "0.0000";
             String cryptoName = cleanParams.substring(15);
             if (net.milkbowl.vault.Vault.getCryptoManager() != null) {
-                var wallet = net.milkbowl.vault.Vault.getCryptoManager().getWalletAsync(player, cryptoName, null).getNow(null);
-                if (wallet != null) {
-                    return String.format(java.util.Locale.US, "%.4f", wallet.balance());
-                }
+                double bal = net.milkbowl.vault.Vault.getCryptoManager().getCachedBalance(player.getUniqueId(), cryptoName);
+                return String.format(java.util.Locale.US, "%.4f", bal);
             }
             return "0.0000";
         }
