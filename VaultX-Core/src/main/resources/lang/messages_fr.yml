@@ -45,6 +45,7 @@ commands:
     usage: "&cUtilisation : /vaultx mailbox [claim/claimall/list]"
     empty: "&cVotre boîte aux lettres est vide."
     claimed-one: "&a&l[Boîte aux lettres] &aVous avez récupéré &e%amount% &7(%currency%) &aenvoyé par &f%sender%&a."
+    dismissed-info: "&a&l[Boîte aux lettres] &7Message de &f%sender% &7marqué comme lu."
     claimed-all: "&a&l[Boîte aux lettres] &aVous avez récupéré &e%count% &atransaction(s) !"
     list-header: "&d&l=== Boîte aux lettres économique ==="
     list-entry: "  &7- &e%amount% &7de &f%sender% &7| Message : &7%msg%"

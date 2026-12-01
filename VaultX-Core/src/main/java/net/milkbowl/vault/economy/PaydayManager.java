@@ -23,7 +23,7 @@ public class PaydayManager {
         this.plugin = plugin;
         this.failoverManager = net.milkbowl.vault.Vault.getFailoverManager();
         this.lastRunTime = System.currentTimeMillis();
-        long intervalMinutes = plugin.getConfig().getLong("paydays.interval-minutes", 60L);
+        long intervalMinutes = Math.max(1L, plugin.getConfig().getLong("paydays.interval-minutes", 60L));
         this.intervalTicks = intervalMinutes * 60L * 20L;
         startScheduler();
     }
@@ -142,15 +142,17 @@ public class PaydayManager {
                                     }
                                 }
 
-                                // Deposit to player
-                                econ.depositPlayer(Bukkit.getOfflinePlayer(data.uuid), finalPaid);
+                                // Deposit to player only if net payout is strictly positive
+                                if (finalPaid > 0.0) {
+                                    econ.depositPlayer(Bukkit.getOfflinePlayer(data.uuid), finalPaid);
 
-                                // Save transaction log for player
-                                final double finalPaidForAsync = finalPaid;
-                                if (failoverManager != null) {
-                                    net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
-                                        failoverManager.savePlayerTransaction(data.uuid, "DEPOSIT_SALARY", "default", finalPaidForAsync, "Government");
-                                    });
+                                    // Save transaction log for player
+                                    final double finalPaidForAsync = finalPaid;
+                                    if (failoverManager != null) {
+                                        net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
+                                            failoverManager.savePlayerTransaction(data.uuid, "DEPOSIT_SALARY", "default", finalPaidForAsync, "Government");
+                                        });
+                                    }
                                 }
 
                                 // Handle tax deposit to Treasury

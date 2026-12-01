@@ -471,4 +471,35 @@ class VaultXCoreFixesTest {
             crypto.saveAllAndClear();
         }
     }
+
+    @Test
+    void testMailboxAtomicClaimAndZeroAmountInfoMail() {
+        UUID pid = UUID.randomUUID();
+        failoverManager.addMail(pid, "Auction House", "Your auction ended.", 0.0, "default");
+        var pending = failoverManager.getPendingMail(pid);
+        assertEquals(1, pending.size());
+        int mailId = pending.get(0).id;
+
+        // First atomic claim succeeds, second returns false (prevents multi-server duplication)
+        assertTrue(failoverManager.claimMailAtomic(mailId));
+        assertFalse(failoverManager.claimMailAtomic(mailId));
+
+        // Rollback via unclaimMail restores PENDING state
+        failoverManager.unclaimMail(mailId);
+        assertEquals(1, failoverManager.getPendingMail(pid).size());
+
+        // Info-only mail (amount == 0.0) can be dismissed cleanly via MailboxManager without failing on depositPlayer(0)
+        MailboxManager mailbox = new MailboxManager(plugin);
+        org.bukkit.entity.Player player = mock(org.bukkit.entity.Player.class);
+        when(player.getUniqueId()).thenReturn(pid);
+        assertTrue(mailbox.claimMailRecord(player, pending.get(0)));
+        assertTrue(failoverManager.getPendingMail(pid).isEmpty());
+    }
+
+    @Test
+    void testDiscordJsonEscapingHandlesControlChars() {
+        String raw = "Line1\r\nLine2\t\"quoted\"\\path";
+        String escaped = net.milkbowl.vault.discord.DiscordManager.escapeJsonString(raw);
+        assertEquals("Line1\\r\\nLine2\\t\\\"quoted\\\"\\\\path", escaped);
+    }
 }

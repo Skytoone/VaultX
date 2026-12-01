@@ -99,12 +99,20 @@ public class DiscordManager {
             return null;
         }
 
-        int num = random.nextInt(900000) + 100000;
-        String code = String.valueOf(num);
-        long duration = plugin.getConfig().getLong("discord.account-linking.link-code-expire-minutes", 10);
-
-        LinkCode linkCode = new LinkCode(playerUuid, code, duration);
-        activeLinkCodes.put(code, linkCode);
+        long duration = Math.max(1L, plugin.getConfig().getLong("discord.account-linking.link-code-expire-minutes", 10));
+        String code = null;
+        for (int attempt = 0; attempt < 10; attempt++) {
+            int num = random.nextInt(900000) + 100000;
+            String candidate = String.valueOf(num);
+            LinkCode linkCode = new LinkCode(playerUuid, candidate, duration);
+            if (activeLinkCodes.putIfAbsent(candidate, linkCode) == null) {
+                code = candidate;
+                break;
+            }
+        }
+        if (code == null) {
+            return null;
+        }
         lastCodeGenTime.put(playerUuid, now);
         return code;
     }
@@ -135,6 +143,31 @@ public class DiscordManager {
         return linkedAccounts.get(playerUuid);
     }
 
+    public static String escapeJsonString(String input) {
+        if (input == null) return "";
+        StringBuilder sb = new StringBuilder(input.length() + 16);
+        for (int i = 0; i < input.length(); i++) {
+            char c = input.charAt(i);
+            switch (c) {
+                case '\\' -> sb.append("\\\\");
+                case '"' -> sb.append("\\\"");
+                case '\n' -> sb.append("\\n");
+                case '\r' -> sb.append("\\r");
+                case '\t' -> sb.append("\\t");
+                case '\b' -> sb.append("\\b");
+                case '\f' -> sb.append("\\f");
+                default -> {
+                    if (c < 0x20) {
+                        sb.append(String.format("\\u%04x", (int) c));
+                    } else {
+                        sb.append(c);
+                    }
+                }
+            }
+        }
+        return sb.toString();
+    }
+
     public boolean isLinked(UUID playerUuid) {
         return linkedAccounts.containsKey(playerUuid);
     }
@@ -150,23 +183,29 @@ public class DiscordManager {
         if (!enabled || urlStr == null || urlStr.isEmpty() || urlStr.contains("YOUR_DISCORD_WEBHOOK_URL")) {
             return;
         }
+        String trimmedUrl = urlStr.trim();
+        if (!trimmedUrl.startsWith("https://") && !trimmedUrl.startsWith("http://")) {
+            plugin.getLogger().warning("[DiscordManager] Ignoring invalid webhook URL for '" + webhookKey + "' (must start with https:// or http://).");
+            return;
+        }
+        if (content == null) {
+            return;
+        }
 
         net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
             HttpURLConnection conn = null;
             try {
-                URL url = URI.create(urlStr).toURL();
+                URL url = URI.create(trimmedUrl).toURL();
                 conn = (HttpURLConnection) url.openConnection();
                 conn.setRequestMethod("POST");
-                conn.setRequestProperty("Content-Type", "application/json; utf-8");
+                conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
                 conn.setRequestProperty("User-Agent", "VaultX-Minecraft-Plugin");
                 conn.setDoOutput(true);
                 conn.setConnectTimeout(5000);
                 conn.setReadTimeout(5000);
 
-                // Escape quotes and backslashes for JSON payload
-                String escapedContent = content.replace("\\", "\\\\")
-                        .replace("\"", "\\\"")
-                        .replace("\n", "\\n");
+                // Escape JSON special & control characters safely
+                String escapedContent = escapeJsonString(content);
 
                 String jsonPayload = "{\"content\": \"" + escapedContent + "\"}";
 

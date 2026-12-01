@@ -52,11 +52,12 @@ public class CentralBankManager {
     }
 
     public void depositTreasury(String currency, double amount) {
-        if (amount <= 0) return;
+        if (!net.milkbowl.vault.util.MoneyMath.isValidPositive(amount)) return;
         RegisteredServiceProvider<Economy> rsp = Bukkit.getServicesManager().getRegistration(Economy.class);
         if (rsp != null) {
             Economy econ = rsp.getProvider();
             OfflinePlayer treasury = (treasuryPlayer != null) ? treasuryPlayer : net.milkbowl.vault.util.UUIDCache.getOfflinePlayerFast(treasuryAccount);
+            if (treasury == null) return;
             if (currency == null || currency.equalsIgnoreCase("default")) {
                 econ.depositPlayer(treasury, amount);
             } else if (econ instanceof MultiCurrencyEconomy) {
@@ -94,7 +95,8 @@ public class CentralBankManager {
     }
 
     private void startScheduler() {
-        long ticks = interestInterval * 60L * 20L;
+        long safeInterval = Math.max(1L, interestInterval);
+        long ticks = safeInterval * 60L * 20L;
         mainTask = net.milkbowl.vault.util.FoliaScheduler.runTimerAsync(plugin, this::processCentralBankOperations, ticks,
                 ticks);
     }
@@ -140,7 +142,7 @@ public class CentralBankManager {
             // 1. Calculate & apply custom currency wealth tax total (so we can deposit it
             // to Treasury bank)
             final Map<String, Double> customWealthTaxesToTreasury = new HashMap<>();
-            if (wealthTaxEnabled && wealthTaxPercent > 0) {
+            if (wealthTaxEnabled && wealthTaxPercent > 0 && exchangeRateManager != null) {
                 for (String currency : exchangeRateManager.getRates().keySet()) {
                     if (currency.equals("default"))
                         continue;
@@ -291,7 +293,7 @@ public class CentralBankManager {
     private void depositTreasuryTaxes(Economy econ, double defaultTaxSum, Map<String, Double> customWealthTaxesToTreasury) {
         double totalTreasuryDeposit = defaultTaxSum;
         for (Map.Entry<String, Double> entry : customWealthTaxesToTreasury.entrySet()) {
-            double rate = exchangeRateManager.getRate(entry.getKey());
+            double rate = exchangeRateManager != null ? exchangeRateManager.getRate(entry.getKey()) : 1.0;
             double taxValInDefault = entry.getValue() * rate;
             totalTreasuryDeposit += taxValInDefault;
         }

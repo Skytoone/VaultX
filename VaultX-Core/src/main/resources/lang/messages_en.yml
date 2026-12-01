@@ -45,6 +45,7 @@ commands:
     usage: "&cUsage: /vaultx mailbox [claim/claimall/list]"
     empty: "&cYour mailbox is empty."
     claimed-one: "&a&l[Mailbox] &aYou claimed &e%amount% &7(%currency%) &asent by &f%sender%&a."
+    dismissed-info: "&a&l[Mailbox] &7Message from &f%sender% &7marked as read."
     claimed-all: "&a&l[Mailbox] &aSuccessfully claimed &e%count% &atransaction(s)!"
     list-header: "&d&l=== Economic Mailbox ==="
     list-entry: "  &7- &e%amount% &7from &f%sender% &7| Message: &7%msg%"
