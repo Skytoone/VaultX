@@ -59,8 +59,9 @@ public class LoanEconomyService implements VaultLoanAPI {
             return CompletableFuture.completedFuture(new EconomyResponse(0, 0,
                     EconomyResponse.ResponseType.FAILURE, "Loans feature is disabled in config.yml"));
         }
-        if (player == null || Double.isNaN(amount) || Double.isInfinite(amount) || amount <= 0
-                || durationDays <= 0 || Double.isNaN(interestRate) || Double.isInfinite(interestRate) || interestRate < 0) {
+        if (player == null || !net.milkbowl.vault.util.MoneyMath.isValidPositive(amount)
+                || durationDays <= 0 || durationDays > 3650
+                || !net.milkbowl.vault.util.MoneyMath.isValidNonNegative(interestRate)) {
             return CompletableFuture.completedFuture(new EconomyResponse(0, 0,
                     EconomyResponse.ResponseType.FAILURE, "Invalid loan parameters"));
         }
@@ -72,12 +73,16 @@ public class LoanEconomyService implements VaultLoanAPI {
                 return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Loan database unavailable");
             }
 
-            double maxLoan = plugin.getConfig().getDouble("loans.max-loan-amount", 100000.0);
+            double maxLoan = plugin.getConfig().contains("loans.max-borrow-amount")
+                    ? plugin.getConfig().getDouble("loans.max-borrow-amount", 500000.0)
+                    : plugin.getConfig().getDouble("loans.max-loan-amount", 100000.0);
             if (maxLoan > 0 && amount > maxLoan) {
                 return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Loan exceeds maximum allowed amount (" + maxLoan + ")");
             }
 
-            int maxActiveLoans = plugin.getConfig().getInt("loans.max-active-loans", 3);
+            int maxActiveLoans = plugin.getConfig().contains("loans.max-loans-per-player")
+                    ? plugin.getConfig().getInt("loans.max-loans-per-player", 3)
+                    : plugin.getConfig().getInt("loans.max-active-loans", 3);
             List<LoanRecord> existing = fm.getLoansForPlayer(player.getUniqueId());
             long activeCount = existing.stream().filter(l -> "ACTIVE".equalsIgnoreCase(l.status)).count();
             if (activeCount >= maxActiveLoans) {

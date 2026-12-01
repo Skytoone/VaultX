@@ -219,7 +219,8 @@ public class LoanManager {
     }
 
     public boolean applyForLoan(Player player, String bankName, double amount) {
-        if (failoverManager == null)
+        if (failoverManager == null || player == null || bankName == null || bankName.trim().isEmpty()
+                || !net.milkbowl.vault.util.MoneyMath.isValidPositive(amount))
             return false;
         Economy econ = getEconomy();
         if (econ == null)
@@ -244,9 +245,13 @@ public class LoanManager {
             return false;
         }
 
-        // Limit active loans and total borrowed amount per player
-        int maxLoans = plugin.getConfig().getInt("loans.max-loans-per-player", 3);
-        double maxBorrow = plugin.getConfig().getDouble("loans.max-borrow-amount", 500000.0);
+        // Limit active loans and total borrowed amount per player (support both legacy and unified config keys)
+        int maxLoans = plugin.getConfig().contains("loans.max-loans-per-player")
+                ? plugin.getConfig().getInt("loans.max-loans-per-player", 3)
+                : plugin.getConfig().getInt("loans.max-active-loans", 3);
+        double maxBorrow = plugin.getConfig().contains("loans.max-borrow-amount")
+                ? plugin.getConfig().getDouble("loans.max-borrow-amount", 500000.0)
+                : plugin.getConfig().getDouble("loans.max-loan-amount", 500000.0);
         List<LoanRecord> currentLoans = failoverManager.getLoansForPlayer(borrowerUuid);
         long activeCount = currentLoans.stream().filter(l -> l.status.equalsIgnoreCase("ACTIVE")).count();
         if (maxLoans > 0 && activeCount >= maxLoans) {

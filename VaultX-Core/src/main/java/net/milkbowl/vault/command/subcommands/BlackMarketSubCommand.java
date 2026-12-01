@@ -151,6 +151,26 @@ public class BlackMarketSubCommand implements SubCommand {
 
     @Override
     public List<String> tabComplete(CommandSender sender, String label, String[] args) {
+        String sub = (args.length > 0 && args[0] != null) ? args[0].toLowerCase() : label.toLowerCase();
+        if (sub.equals("dirty")) {
+            if (args.length == 2) {
+                List<String> opts = sender.hasPermission("vault.admin")
+                        ? Arrays.asList("balance", "give", "take")
+                        : Collections.singletonList("balance");
+                return opts.stream().filter(s -> s.startsWith(args[1].toLowerCase()))
+                        .collect(java.util.stream.Collectors.toList());
+            } else if (args.length == 3 && sender.hasPermission("vault.admin")
+                    && (args[1].equalsIgnoreCase("give") || args[1].equalsIgnoreCase("take"))) {
+                return org.bukkit.Bukkit.getOnlinePlayers().stream()
+                        .map(Player::getName)
+                        .filter(n -> n.toLowerCase().startsWith(args[2].toLowerCase()))
+                        .collect(java.util.stream.Collectors.toList());
+            }
+        } else if (args.length == 2) {
+            return Collections.singletonList("launder").stream()
+                    .filter(s -> s.startsWith(args[1].toLowerCase()))
+                    .collect(java.util.stream.Collectors.toList());
+        }
         return Collections.emptyList();
     }
 }

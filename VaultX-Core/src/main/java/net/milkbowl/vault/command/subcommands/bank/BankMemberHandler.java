@@ -72,8 +72,8 @@ public class BankMemberHandler {
             long realCount = currentMembers.values().stream().filter(r -> !r.startsWith("INVITED_")).count();
             if (realCount >= maxMembers) {
                 parent.runSync(() -> sender.sendMessage(parent.getMsg("bank.member-limit-reached",
-                        "§c§l❌ §cThis bank has reached its maximum member limit (§e%max%§c)."
-                                .replace("%max%", String.valueOf(maxMembers)))));
+                        "§c§l❌ §cThis bank has reached its maximum member limit (§e%max%§c).")
+                        .replace("%max%", String.valueOf(maxMembers))));
                 return;
             }
             fm.addBankMember(bankName, target.getUniqueId(), targetRole);
@@ -219,8 +219,8 @@ public class BankMemberHandler {
             long realCount = currentMembers.values().stream().filter(r -> !r.startsWith("INVITED_")).count();
             if (realCount >= maxMembers) {
                 parent.runSync(() -> sender.sendMessage(parent.getMsg("bank.member-limit-reached",
-                        "§c§l❌ §cThis bank is full and cannot accept more members (max §e%max%§c)."
-                                .replace("%max%", String.valueOf(maxMembers)))));
+                        "§c§l❌ §cThis bank is full and cannot accept more members (max §e%max%§c).")
+                        .replace("%max%", String.valueOf(maxMembers))));
                 return;
             }
             fm.addBankMember(bankName, player.getUniqueId(), targetRole);

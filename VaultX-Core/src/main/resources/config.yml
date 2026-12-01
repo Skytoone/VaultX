@@ -86,6 +86,12 @@ redis:
   # Redis connection check interval (in seconds)
   heartbeat-interval-seconds: 5
 
+  # Optional AES-256-GCM shared encryption key for Redis Pub/Sub payloads (leave empty to disable)
+  encryption-key: ""
+
+  # Leaderboard local cache refresh interval from Redis ZSET (in seconds)
+  leaderboard-cache-interval-seconds: 300
+
 metrics:
   # Enable bStats statistics
   enabled: true
@@ -137,6 +143,9 @@ storage:
   # Prune player transactions and security audits older than this number of days (runs hourly).
   # Set to -1 or 0 to disable automated pruning.
   transaction-history-retention-days: 30
+
+  # HikariCP connection pool size (MySQL / MariaDB / PostgreSQL)
+  pool-size: 10
 
   # Configuration for mysql and mariadb (ignored if sqlite/postgresql is selected)
   mysql:
@@ -349,6 +358,10 @@ crypto:
   transfer-fee-percent: 0.1
   # Mining difficulty factor (higher values increase difficulty)
   difficulty: 1.0
+  # Cooldown in seconds between /vx crypto mine commands for non-admin players
+  mining-cooldown-seconds: 60
+  # Amount mined per /vx crypto mine command for non-admin players
+  max-mine-per-command: 1.0
 
 # Financial Milestones & Wealth Achievements
 milestones:
@@ -385,6 +398,8 @@ stocks:
   max-fluctuation-percent: 3.0
   # Chance of a market news event (crisis/boom/shortage) per interval (in percent, e.g., 15.0%)
   event-chance-percent: 15.0
+  # Trading fee applied on commodity buy/sell orders (in percent, e.g., 0.5%)
+  trading-fee-percent: 0.5
   # Dividend configurations for bank shareholders
   dividends:
     # Dividend payout interval in minutes
@@ -580,6 +595,8 @@ blackmarket:
 staking:
   base-rate: 0.05
   period-factor: 30.0
+  max-duration-days: 365
+  max-interest-rate: 5.0
 
 # Auction House Configuration (/vx auction)
 auctions:

@@ -21,12 +21,13 @@ public class AdminAccountHandler {
     public boolean handleSnapshot(CommandSender sender, String[] args) {
         net.milkbowl.vault.economy.VaultSnapshotAPI snapshotAPI = Vault.getSnapshotAPI();
         if (snapshotAPI == null) {
-            sender.sendMessage("§cSnapshot API is not available.");
+            sender.sendMessage(parent.getMsg("commands.admin.snapshot.disabled", "§cSnapshot API is not available."));
             return true;
         }
 
         if (args.length < 3) {
-            sender.sendMessage("§cUsage: /vaultx admin snapshot <create [label] | list | rollback <id> [player] | delete <id>>");
+            sender.sendMessage(parent.getMsg("commands.admin.snapshot.usage",
+                    "§cUsage: /vaultx admin snapshot <create [label] | list | rollback <id> [player] | delete <id>>"));
             return true;
         }
 
@@ -35,28 +36,31 @@ public class AdminAccountHandler {
             String snapLabel = args.length >= 4
                     ? String.join(" ", Arrays.copyOfRange(args, 3, args.length))
                     : "Manual Admin Snapshot";
-            sender.sendMessage("§eCreating atomic economy snapshot...");
-            snapshotAPI.createSnapshotAsync(snapLabel).thenAccept(snap -> {
-                sender.sendMessage(
-                        "§a✔ Snapshot created! ID: §e" + snap.snapshotId() + " §7(" + snap.totalAccountsCaptured()
-                                + " accounts, Net Worth: $" + String.format("%.2f", snap.totalNetWorth()) + ")");
-            });
+            sender.sendMessage(parent.getMsg("commands.admin.snapshot.creating", "§eCreating atomic economy snapshot..."));
+            snapshotAPI.createSnapshotAsync(snapLabel).thenAccept(snap -> parent.runSync(() -> {
+                sender.sendMessage(parent.getMsg("commands.admin.snapshot.created",
+                        "§a✔ Snapshot created! ID: §e%id% §7(%accounts% accounts, Net Worth: %worth%)")
+                        .replace("%id%", snap.snapshotId())
+                        .replace("%accounts%", String.valueOf(snap.totalAccountsCaptured()))
+                        .replace("%worth%", String.format("%.2f", snap.totalNetWorth())));
+            }));
         } else if (sub.equals("list")) {
-            snapshotAPI.getSnapshotsAsync(10).thenAccept(list -> {
+            snapshotAPI.getSnapshotsAsync(10).thenAccept(list -> parent.runSync(() -> {
                 if (list.isEmpty()) {
-                    sender.sendMessage("§cNo snapshots found.");
+                    sender.sendMessage(parent.getMsg("commands.admin.snapshot.list-empty", "§cNo snapshots found."));
                     return;
                 }
-                sender.sendMessage("§6--- VaultX Economy Snapshots ---");
+                sender.sendMessage(parent.getMsg("commands.admin.snapshot.list-header", "§6--- VaultX Economy Snapshots ---"));
                 for (var snap : list) {
                     sender.sendMessage("§e" + snap.snapshotId() + " §7- " + snap.label() + " §8("
                             + snap.totalAccountsCaptured() + " accounts, $"
                             + String.format("%.2f", snap.totalNetWorth()) + ")");
                 }
-            });
+            }));
         } else if (sub.equals("rollback")) {
             if (args.length < 4) {
-                sender.sendMessage("§cUsage: /vaultx admin snapshot rollback <snapshotId> [player]");
+                sender.sendMessage(parent.getMsg("commands.admin.snapshot.rollback-usage",
+                        "§cUsage: /vaultx admin snapshot rollback <snapshotId> [player]"));
                 return true;
             }
             String snapId = args[3];
@@ -64,44 +68,55 @@ public class AdminAccountHandler {
                 String targetPlayer = args[4];
                 OfflinePlayer target = parent.resolvePlayerFast(targetPlayer);
                 if (target == null) {
-                    sender.sendMessage("§cPlayer not found.");
+                    sender.sendMessage(parent.getMsg("general.player-not-found", "§cPlayer not found."));
                     return true;
                 }
-                sender.sendMessage("§eRolling back player " + targetPlayer + " to snapshot " + snapId + "...");
-                snapshotAPI.restorePlayerSnapshotAsync(target.getUniqueId(), snapId).thenAccept(success -> {
+                sender.sendMessage(parent.getMsg("commands.admin.snapshot.rolling-back-player",
+                        "§eRolling back player §f%player% §eto snapshot §f%id%§e...")
+                        .replace("%player%", targetPlayer).replace("%id%", snapId));
+                snapshotAPI.restorePlayerSnapshotAsync(target.getUniqueId(), snapId).thenAccept(success -> parent.runSync(() -> {
                     if (success) {
-                        sender.sendMessage("§a✔ Successfully restored player " + targetPlayer + " to snapshot "
-                                + snapId + "!");
+                        sender.sendMessage(parent.getMsg("commands.admin.snapshot.rollback-player-success",
+                                "§a✔ Successfully restored player §e%player% §ato snapshot §e%id%§a!")
+                                .replace("%player%", targetPlayer).replace("%id%", snapId));
                     } else {
-                        sender.sendMessage("§cFailed to restore player snapshot. Snapshot ID or player data not found.");
+                        sender.sendMessage(parent.getMsg("commands.admin.snapshot.rollback-player-failed",
+                                "§cFailed to restore player snapshot. Snapshot ID or player data not found."));
                     }
-                });
+                }));
             } else {
-                sender.sendMessage("§eRolling back ENTIRE SERVER economy to snapshot " + snapId + "...");
-                snapshotAPI.restoreServerSnapshotAsync(snapId).thenAccept(success -> {
+                sender.sendMessage(parent.getMsg("commands.admin.snapshot.rolling-back-server",
+                        "§eRolling back ENTIRE SERVER economy to snapshot §f%id%§e...").replace("%id%", snapId));
+                snapshotAPI.restoreServerSnapshotAsync(snapId).thenAccept(success -> parent.runSync(() -> {
                     if (success) {
-                        sender.sendMessage("§a✔ SERVER ECONOMY ROLLBACK COMPLETE! All account balances restored to snapshot "
-                                + snapId + "!");
+                        sender.sendMessage(parent.getMsg("commands.admin.snapshot.rollback-server-success",
+                                "§a✔ SERVER ECONOMY ROLLBACK COMPLETE! All account balances restored to snapshot §e%id%§a!")
+                                .replace("%id%", snapId));
                     } else {
-                        sender.sendMessage("§cFailed to restore server snapshot. Invalid Snapshot ID.");
+                        sender.sendMessage(parent.getMsg("commands.admin.snapshot.rollback-server-failed",
+                                "§cFailed to restore server snapshot. Invalid Snapshot ID."));
                     }
-                });
+                }));
             }
         } else if (sub.equals("delete")) {
             if (args.length < 4) {
-                sender.sendMessage("§cUsage: /vaultx admin snapshot delete <snapshotId>");
+                sender.sendMessage(parent.getMsg("commands.admin.snapshot.delete-usage",
+                        "§cUsage: /vaultx admin snapshot delete <snapshotId>"));
                 return true;
             }
             String snapId = args[3];
-            snapshotAPI.deleteSnapshotAsync(snapId).thenAccept(success -> {
+            snapshotAPI.deleteSnapshotAsync(snapId).thenAccept(success -> parent.runSync(() -> {
                 if (success) {
-                    sender.sendMessage("§a✔ Deleted snapshot " + snapId);
+                    sender.sendMessage(parent.getMsg("commands.admin.snapshot.deleted",
+                            "§a✔ Deleted snapshot §e%id%").replace("%id%", snapId));
                 } else {
-                    sender.sendMessage("§cFailed to delete snapshot.");
+                    sender.sendMessage(parent.getMsg("commands.admin.snapshot.delete-failed",
+                            "§cFailed to delete snapshot."));
                 }
-            });
+            }));
         } else {
-            sender.sendMessage("§cUsage: /vaultx admin snapshot <create [label] | list | rollback <id> [player] | delete <id>>");
+            sender.sendMessage(parent.getMsg("commands.admin.snapshot.usage",
+                    "§cUsage: /vaultx admin snapshot <create [label] | list | rollback <id> [player] | delete <id>>"));
         }
         return true;
     }

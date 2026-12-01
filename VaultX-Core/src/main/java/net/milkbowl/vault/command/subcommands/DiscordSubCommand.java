@@ -41,14 +41,15 @@ public class DiscordSubCommand implements SubCommand {
 
         net.milkbowl.vault.discord.DiscordManager dm = Vault.getDiscordManager();
         if (dm == null) {
-            sender.sendMessage("§cDiscord manager is disabled.");
+            sender.sendMessage(parent.getMsg("discord.disabled", "§cDiscord integration is disabled."));
             return true;
         }
 
         if (args.length >= 2 && args[1].equalsIgnoreCase("status")) {
             if (dm.isLinked(player.getUniqueId())) {
-                player.sendMessage(parent.getMsg("discord.already-linked", "§a&l[Discord] §fYour account is linked to tag: §e%tag%")
-                        .replace("%tag%", dm.getLinkedDiscordTag(player.getUniqueId())));
+                String tag = dm.getLinkedDiscordTag(player.getUniqueId());
+                player.sendMessage(parent.getMsg("discord.already-linked", "§a§l[Discord] §fYour account is linked to tag: §e%tag%")
+                        .replace("%tag%", tag != null ? tag : "Unknown"));
             } else {
                 player.sendMessage(parent.getMsg("discord.not-linked", "§cYour account is not linked to Discord yet. Use /vx discord link."));
             }
@@ -57,12 +58,12 @@ public class DiscordSubCommand implements SubCommand {
 
         String code = dm.generateLinkCode(player.getUniqueId());
         if (code == null) {
-            player.sendMessage(parent.getMsg("discord.link-code-ratelimit", "§c[Discord] §fVeuillez attendre 1 minute avant de générer un nouveau code."));
+            player.sendMessage(parent.getMsg("discord.link-code-ratelimit", "§c[Discord] §fPlease wait 1 minute before generating a new code."));
             return true;
         }
         long expire = parent.getPlugin().getConfig().getLong("discord.account-linking.link-code-expire-minutes", 10);
         player.sendMessage(parent.getMsg("discord.link-code-generated",
-                "§a§l[Discord] §fVotre code de vérification est : §e§l%code% §7(expire dans %expire% minutes).")
+                "§a§l[Discord] §fYour verification code is: §e§l%code% §7(expires in %expire% minutes).")
                 .replace("%code%", code)
                 .replace("%expire%", String.valueOf(expire)));
         return true;
@@ -70,6 +71,11 @@ public class DiscordSubCommand implements SubCommand {
 
     @Override
     public List<String> tabComplete(CommandSender sender, String label, String[] args) {
+        if (args.length == 2) {
+            return java.util.Arrays.asList("link", "status").stream()
+                    .filter(s -> s.startsWith(args[1].toLowerCase()))
+                    .collect(java.util.stream.Collectors.toList());
+        }
         return Collections.emptyList();
     }
 }

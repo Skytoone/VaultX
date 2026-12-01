@@ -30,6 +30,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyDouble;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 class VaultXCoreFixesTest {
@@ -45,7 +48,9 @@ class VaultXCoreFixesTest {
     void setUp() {
         org.bukkit.Server server = Mockito.mock(org.bukkit.Server.class);
         org.bukkit.scheduler.BukkitScheduler scheduler = Mockito.mock(org.bukkit.scheduler.BukkitScheduler.class);
+        org.bukkit.plugin.PluginManager pm = Mockito.mock(org.bukkit.plugin.PluginManager.class);
         when(server.getScheduler()).thenReturn(scheduler);
+        when(server.getPluginManager()).thenReturn(pm);
         when(server.getLogger()).thenReturn(Logger.getLogger("VaultXCoreFixesTest"));
         when(server.getOfflinePlayer(Mockito.any(UUID.class))).thenAnswer(inv -> {
             OfflinePlayer op = Mockito.mock(OfflinePlayer.class);
@@ -54,7 +59,18 @@ class VaultXCoreFixesTest {
         });
         try {
             org.bukkit.Bukkit.setServer(server);
-        } catch (UnsupportedOperationException ignored) {}
+        } catch (UnsupportedOperationException ignored) {
+            // Another test already registered a mocked Bukkit.Server; ensure its PluginManager & Scheduler are stubbed
+            org.bukkit.Server existing = org.bukkit.Bukkit.getServer();
+            if (existing != null) {
+                if (existing.getPluginManager() == null) {
+                    when(existing.getPluginManager()).thenReturn(pm);
+                }
+                if (existing.getScheduler() == null) {
+                    when(existing.getScheduler()).thenReturn(scheduler);
+                }
+            }
+        }
 
         plugin = Mockito.mock(Plugin.class);
         when(plugin.getDataFolder()).thenReturn(tempDir.toFile());
@@ -310,6 +326,124 @@ class VaultXCoreFixesTest {
                     assertTrue(en.contains(key), "Extra French key missing in English: " + key);
                 }
             }
+        }
+    }
+
+    @Test
+    void testStakingRejectsDurationOverflowAndNaN() {
+        StakingManager staking = new StakingManager(plugin);
+        OfflinePlayer player = mock(OfflinePlayer.class);
+        when(player.getUniqueId()).thenReturn(UUID.randomUUID());
+
+        AuctionManager.TriFunction<OfflinePlayer, String, Double, EconomyResponse> withdrawOk =
+                (p, c, amt) -> new EconomyResponse(amt, 1000.0, EconomyResponse.ResponseType.SUCCESS, "");
+
+        // Duration overflow attack (106751992 * 86400000L overflows long negative!)
+        EconomyResponse overflowRes = staking.createStakeAsync(player, "default", 100.0, 106751992,
+                (p, c) -> 1000.0, withdrawOk, executor).join();
+        assertFalse(overflowRes.transactionSuccess(), "Overflow duration must be rejected");
+
+        EconomyResponse maxIntRes = staking.createStakeAsync(player, "default", 100.0, Integer.MAX_VALUE,
+                (p, c) -> 1000.0, withdrawOk, executor).join();
+        assertFalse(maxIntRes.transactionSuccess(), "Integer.MAX_VALUE duration must be rejected");
+
+        EconomyResponse nanRes = staking.createStakeAsync(player, "default", Double.NaN, 10,
+                (p, c) -> 1000.0, withdrawOk, executor).join();
+        assertFalse(nanRes.transactionSuccess(), "NaN amount must be rejected");
+
+        EconomyResponse infRes = staking.createStakeAsync(player, "default", Double.POSITIVE_INFINITY, 10,
+                (p, c) -> 1000.0, withdrawOk, executor).join();
+        assertFalse(infRes.transactionSuccess(), "Infinite amount must be rejected");
+    }
+
+    @Test
+    void testStockExchangeImmuneToPumpAndDump() {
+        double p0 = 100.0;
+        double shares = 1000.0;
+
+        // 1) Buy 1000 shares in one order, then immediately sell 1000 shares in one order
+        double buyCost = StockExchangeManager.calculateBuyCost(p0, shares);
+        double p1 = StockExchangeManager.calculateBuyNewPrice(p0, shares);
+        double sellPayout = StockExchangeManager.calculateSellPayout(p1, shares, 1.0);
+        assertTrue(Double.isFinite(buyCost) && buyCost > 0);
+        assertTrue(sellPayout <= buyCost + 1e-6,
+                "Pump & dump must never be profitable: cost=" + buyCost + ", payout=" + sellPayout);
+
+        // 2) Buy 1000 shares in one order, then sell 1 share x 1000 times
+        double totalSplitPayout = 0.0;
+        double curPrice = p1;
+        for (int i = 0; i < 1000; i++) {
+            totalSplitPayout += StockExchangeManager.calculateSellPayout(curPrice, 1.0, 1.0);
+            curPrice = StockExchangeManager.calculateSellNewPrice(curPrice, 1.0, 1.0);
+        }
+        assertTrue(totalSplitPayout <= buyCost + 1e-4,
+                "Split-sell pump & dump must never be profitable: cost=" + buyCost + ", splitPayout=" + totalSplitPayout);
+    }
+
+    @Test
+    void testAuctionRejectsInvalidDurationSelfBidAndDoubleCancel() {
+        AuctionManager auctionManager = new AuctionManager(plugin);
+        try {
+            OfflinePlayer seller = mock(OfflinePlayer.class);
+            UUID sellerId = UUID.randomUUID();
+            when(seller.getUniqueId()).thenReturn(sellerId);
+
+            org.bukkit.inventory.ItemStack item = new org.bukkit.inventory.ItemStack(org.bukkit.Material.DIAMOND, 1);
+
+            // Invalid durations rejected
+            assertNull(auctionManager.createAuctionAsync(seller, item, "default", 100.0, 0L, executor).join());
+            assertNull(auctionManager.createAuctionAsync(seller, item, "default", 100.0, -10L, executor).join());
+            assertNull(auctionManager.createAuctionAsync(seller, item, "default", 100.0, Long.MAX_VALUE, executor).join());
+
+            // Valid auction
+            VaultAuctionAPI.AuctionListing listing = auctionManager.createAuctionAsync(seller, item, "default", 100.0, 30L, executor).join();
+            assertNotNull(listing);
+
+            // Self-bid rejected
+            EconomyResponse selfBid = auctionManager.placeBidAsync(seller, listing.auctionId(), 150.0,
+                    (p, c) -> 1000.0,
+                    (p, c, a) -> new EconomyResponse(a, 850.0, EconomyResponse.ResponseType.SUCCESS, ""),
+                    (p, c, a) -> new EconomyResponse(a, 1000.0, EconomyResponse.ResponseType.SUCCESS, ""),
+                    executor).join();
+            assertFalse(selfBid.transactionSuccess(), "Seller must not bid on own auction");
+
+            // Concurrent double-cancel succeeds at most once
+            var f1 = auctionManager.cancelAuctionAsync(seller, listing.auctionId(), executor);
+            var f2 = auctionManager.cancelAuctionAsync(seller, listing.auctionId(), executor);
+            int successes = (f1.join().transactionSuccess() ? 1 : 0) + (f2.join().transactionSuccess() ? 1 : 0);
+            assertEquals(1, successes, "Auction must only be cancelled once");
+        } finally {
+            auctionManager.saveAllAndClear();
+        }
+    }
+
+    @Test
+    void testBlackMarketRejectsInvalidAndRefundsOnDepositFailure() {
+        YamlConfiguration cfg = new YamlConfiguration();
+        cfg.set("blackmarket.dirty-money-mode", "CURRENCY");
+        cfg.set("blackmarket.seizure-risk-percent", 0.0);
+        cfg.set("blackmarket.laundering-fee-percent", 10.0);
+        when(plugin.getConfig()).thenReturn(cfg);
+
+        BlackMarketManager bm = new BlackMarketManager(plugin);
+        try {
+            org.bukkit.entity.Player player = mock(org.bukkit.entity.Player.class);
+            UUID pid = UUID.randomUUID();
+            when(player.getUniqueId()).thenReturn(pid);
+            bm.setDirtyBalance(player, 500.0);
+
+            Economy failingEcon = mock(Economy.class);
+            when(failingEcon.depositPlayer(any(OfflinePlayer.class), anyDouble()))
+                    .thenReturn(new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Frozen"));
+
+            assertFalse(bm.launder(player, Double.NaN, failingEcon).isSuccess());
+            assertFalse(bm.launder(player, Double.POSITIVE_INFINITY, failingEcon).isSuccess());
+
+            BlackMarketManager.LaunderingResult res = bm.launder(player, 200.0, failingEcon);
+            assertFalse(res.isSuccess(), "Launder should fail when clean deposit fails");
+            assertEquals(500.0, bm.getDirtyBalance(player), 0.001, "Dirty money must be refunded on deposit failure");
+        } finally {
+            bm.close();
         }
     }
 }

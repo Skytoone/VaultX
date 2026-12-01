@@ -310,35 +310,39 @@ public class VaultXCommand implements CommandExecutor, TabCompleter {
                 : command.getName().toLowerCase();
         currentOriginalName.set(cmdName);
         currentLabel.set(label.toLowerCase());
+        try {
+            SubCommand directSub = subCommandMap.get(cmdName);
+            if (directSub != null && (args.length == 0 || !args[0].equalsIgnoreCase(directSub.getName()))) {
+                if (!checkPermission(sender, directSub.getName(), directSub.getPermission())) {
+                    return true;
+                }
+                return directSub.execute(sender, label, toVxArgs(directSub.getName(), args));
+            }
 
-        SubCommand directSub = subCommandMap.get(cmdName);
-        if (directSub != null && (args.length == 0 || !args[0].equalsIgnoreCase(directSub.getName()))) {
-            if (!checkPermission(sender, directSub.getName(), directSub.getPermission())) {
+            if (args.length == 0) {
+                if (!checkPermission(sender, "vaultx", "vault.use"))
+                    return true;
+                sendHelp(sender, label);
                 return true;
             }
-            return directSub.execute(sender, label, toVxArgs(directSub.getName(), args));
-        }
 
-        if (args.length == 0) {
+            String sub = args[0].toLowerCase();
+            SubCommand subCmd = subCommandMap.get(sub);
+            if (subCmd != null) {
+                if (!checkPermission(sender, subCmd.getName(), subCmd.getPermission())) {
+                    return true;
+                }
+                return subCmd.execute(sender, label, args);
+            }
+
             if (!checkPermission(sender, "vaultx", "vault.use"))
                 return true;
             sendHelp(sender, label);
             return true;
+        } finally {
+            currentOriginalName.remove();
+            currentLabel.remove();
         }
-
-        String sub = args[0].toLowerCase();
-        SubCommand subCmd = subCommandMap.get(sub);
-        if (subCmd != null) {
-            if (!checkPermission(sender, subCmd.getName(), subCmd.getPermission())) {
-                return true;
-            }
-            return subCmd.execute(sender, label, args);
-        }
-
-        if (!checkPermission(sender, "vaultx", "vault.use"))
-            return true;
-        sendHelp(sender, label);
-        return true;
     }
 
     private final CommandHelpRenderer helpRenderer = new CommandHelpRenderer(this);
@@ -359,32 +363,36 @@ public class VaultXCommand implements CommandExecutor, TabCompleter {
                 : command.getName().toLowerCase();
         currentOriginalName.set(cmdName);
         currentLabel.set(alias.toLowerCase());
+        try {
+            SubCommand directSub = subCommandMap.get(cmdName);
+            if (directSub != null && (args.length == 0 || !args[0].equalsIgnoreCase(directSub.getName()))) {
+                return directSub.tabComplete(sender, alias, toVxArgs(directSub.getName(), args));
+            }
 
-        SubCommand directSub = subCommandMap.get(cmdName);
-        if (directSub != null && (args.length == 0 || !args[0].equalsIgnoreCase(directSub.getName()))) {
-            return directSub.tabComplete(sender, alias, toVxArgs(directSub.getName(), args));
-        }
-
-        if (args.length == 1) {
-            for (SubCommand subCmd : subCommandList) {
-                if (subCmd.getPermission() == null || sender.hasPermission(subCmd.getPermission())) {
-                    suggestions.add(subCmd.getName());
-                    for (String a : subCmd.getAliases()) {
-                        suggestions.add(a);
+            if (args.length == 1) {
+                for (SubCommand subCmd : subCommandList) {
+                    if (subCmd.getPermission() == null || sender.hasPermission(subCmd.getPermission())) {
+                        suggestions.add(subCmd.getName());
+                        for (String a : subCmd.getAliases()) {
+                            suggestions.add(a);
+                        }
                     }
                 }
+                return suggestions.stream()
+                        .filter(s -> s.startsWith(args[0].toLowerCase()))
+                        .collect(Collectors.toList());
             }
-            return suggestions.stream()
-                    .filter(s -> s.startsWith(args[0].toLowerCase()))
-                    .collect(Collectors.toList());
-        }
 
-        String sub = args[0].toLowerCase();
-        SubCommand subCmd = subCommandMap.get(sub);
-        if (subCmd != null) {
-            return subCmd.tabComplete(sender, alias, args);
-        }
+            String sub = args[0].toLowerCase();
+            SubCommand subCmd = subCommandMap.get(sub);
+            if (subCmd != null) {
+                return subCmd.tabComplete(sender, alias, args);
+            }
 
-        return java.util.Collections.emptyList();
+            return java.util.Collections.emptyList();
+        } finally {
+            currentOriginalName.remove();
+            currentLabel.remove();
+        }
     }
 }

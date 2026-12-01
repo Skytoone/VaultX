@@ -90,54 +90,78 @@ public class BlackMarketManager implements VaultBlackMarketAPI {
 
     @Override
     public void setDirtyBalance(OfflinePlayer player, double amount) {
-        if (player == null || Double.isNaN(amount) || Double.isInfinite(amount))
+        if (player == null || !net.milkbowl.vault.util.MoneyMath.isValidNonNegative(amount))
             return;
-        double val = Math.max(0.0, amount);
-        dirtyBalances.put(player.getUniqueId(), val);
-        saveDirtyBalance(player.getUniqueId(), val);
+        java.util.concurrent.locks.ReentrantLock lock = getPlayerLock(player.getUniqueId());
+        lock.lock();
+        try {
+            double val = Math.max(0.0, amount);
+            dirtyBalances.put(player.getUniqueId(), val);
+            saveDirtyBalance(player.getUniqueId(), val);
+        } finally {
+            lock.unlock();
+        }
     }
 
     public void depositDirty(Player player, double amount) {
-        if (player == null || Double.isNaN(amount) || Double.isInfinite(amount) || amount <= 0)
+        if (player == null || !net.milkbowl.vault.util.MoneyMath.isValidPositive(amount))
             return;
-        if (getMode().equals("ITEM")) {
-            itemHandler.giveDirtyItem(player, amount);
-        } else {
-            double current = getOrLoadDirtyBalance(player.getUniqueId());
-            double val = current + amount;
-            dirtyBalances.put(player.getUniqueId(), val);
-            saveDirtyBalance(player.getUniqueId(), val);
+        java.util.concurrent.locks.ReentrantLock lock = getPlayerLock(player.getUniqueId());
+        lock.lock();
+        try {
+            if (getMode().equals("ITEM")) {
+                itemHandler.giveDirtyItem(player, amount);
+            } else {
+                double current = getOrLoadDirtyBalance(player.getUniqueId());
+                double val = net.milkbowl.vault.util.MoneyMath.add(current, amount);
+                dirtyBalances.put(player.getUniqueId(), val);
+                saveDirtyBalance(player.getUniqueId(), val);
+            }
+        } finally {
+            lock.unlock();
         }
     }
 
     public boolean withdrawDirty(Player player, double amount) {
-        if (player == null || Double.isNaN(amount) || Double.isInfinite(amount) || amount <= 0)
+        if (player == null || !net.milkbowl.vault.util.MoneyMath.isValidPositive(amount))
             return false;
-        double current = getDirtyBalance(player);
-        if (current < amount)
-            return false;
+        java.util.concurrent.locks.ReentrantLock lock = getPlayerLock(player.getUniqueId());
+        lock.lock();
+        try {
+            double current = getDirtyBalance(player);
+            if (current < amount)
+                return false;
 
-        if (getMode().equals("ITEM")) {
-            return itemHandler.removeDirtyItems(player, amount);
-        } else {
-            double val = current - amount;
-            dirtyBalances.put(player.getUniqueId(), val);
-            saveDirtyBalance(player.getUniqueId(), val);
-            return true;
+            if (getMode().equals("ITEM")) {
+                return itemHandler.removeDirtyItems(player, amount);
+            } else {
+                double val = net.milkbowl.vault.util.MoneyMath.subtractNonNegative(current, amount);
+                dirtyBalances.put(player.getUniqueId(), val);
+                saveDirtyBalance(player.getUniqueId(), val);
+                return true;
+            }
+        } finally {
+            lock.unlock();
         }
     }
 
     @Override
     public void addDirtyMoney(OfflinePlayer player, double amount) {
-        if (player == null || Double.isNaN(amount) || Double.isInfinite(amount) || amount <= 0)
+        if (player == null || !net.milkbowl.vault.util.MoneyMath.isValidPositive(amount))
             return;
-        if (player.isOnline() && player.getPlayer() != null && getMode().equals("ITEM")) {
-            itemHandler.giveDirtyItem(player.getPlayer(), amount);
-        } else {
-            double current = getOrLoadDirtyBalance(player.getUniqueId());
-            double val = current + amount;
-            dirtyBalances.put(player.getUniqueId(), val);
-            saveDirtyBalance(player.getUniqueId(), val);
+        java.util.concurrent.locks.ReentrantLock lock = getPlayerLock(player.getUniqueId());
+        lock.lock();
+        try {
+            if (player.isOnline() && player.getPlayer() != null && getMode().equals("ITEM")) {
+                itemHandler.giveDirtyItem(player.getPlayer(), amount);
+            } else {
+                double current = getOrLoadDirtyBalance(player.getUniqueId());
+                double val = net.milkbowl.vault.util.MoneyMath.add(current, amount);
+                dirtyBalances.put(player.getUniqueId(), val);
+                saveDirtyBalance(player.getUniqueId(), val);
+            }
+        } finally {
+            lock.unlock();
         }
     }
 
@@ -147,7 +171,7 @@ public class BlackMarketManager implements VaultBlackMarketAPI {
     }
 
     public LaunderingResult launder(Player player, double dirtyAmount, Economy econ) {
-        if (player == null || dirtyAmount <= 0) {
+        if (player == null || !net.milkbowl.vault.util.MoneyMath.isValidPositive(dirtyAmount)) {
             return new LaunderingResult(false, false, 0, 0, 0);
         }
 
@@ -157,16 +181,21 @@ public class BlackMarketManager implements VaultBlackMarketAPI {
             return new LaunderingResult(false, false, 0, 0, 0);
         }
         dirtyAmount = event.getDirtyAmount();
+        if (!net.milkbowl.vault.util.MoneyMath.isValidPositive(dirtyAmount)) {
+            return new LaunderingResult(false, false, 0, 0, 0);
+        }
 
         double maxAllowed = plugin.getConfig().getDouble("blackmarket.max-per-transaction", 500000.0);
         if (maxAllowed > 0 && dirtyAmount > maxAllowed) {
             return new LaunderingResult(false, false, 0, 0, 0);
         }
 
-        double feePercent = plugin.getConfig().getDouble("blackmarket.laundering-fee-percent", 20.0);
-        double seizureRisk = plugin.getConfig().getDouble("blackmarket.seizure-risk-percent", 5.0);
+        double feePercent = Math.max(0.0, Math.min(100.0, plugin.getConfig().getDouble("blackmarket.laundering-fee-percent", 20.0)));
+        double seizureRisk = Math.max(0.0, Math.min(100.0, plugin.getConfig().getDouble("blackmarket.seizure-risk-percent", 5.0)));
 
-        synchronized (getPlayerLock(player.getUniqueId())) {
+        java.util.concurrent.locks.ReentrantLock lock = getPlayerLock(player.getUniqueId());
+        lock.lock();
+        try {
             if (getMode().equals("ITEM")) {
                 int items = (int) Math.ceil(dirtyAmount / 100.0);
                 dirtyAmount = items * 100.0;
@@ -187,24 +216,37 @@ public class BlackMarketManager implements VaultBlackMarketAPI {
                 return new LaunderingResult(true, true, dirtyAmount, 0, 0);
             }
 
-            double fee = dirtyAmount * (feePercent / 100.0);
-            double cleanReceived = dirtyAmount - fee;
+            double fee = net.milkbowl.vault.util.MoneyMath.percent(dirtyAmount, feePercent);
+            double cleanReceived = net.milkbowl.vault.util.MoneyMath.subtractNonNegative(dirtyAmount, fee);
 
             if (econ != null) {
-                econ.depositPlayer(player, cleanReceived);
+                EconomyResponse depRes = econ.depositPlayer(player, cleanReceived);
+                if (depRes == null || !depRes.transactionSuccess()) {
+                    // Refund dirty money if clean deposit failed (e.g. firewall freeze)
+                    depositDirty(player, dirtyAmount);
+                    return new LaunderingResult(false, false, 0, 0, 0);
+                }
             }
 
             return new LaunderingResult(true, false, dirtyAmount, cleanReceived, fee);
+        } finally {
+            lock.unlock();
         }
     }
 
     public void cleanupPlayer(UUID uuid) {
         if (uuid != null) {
-            Double amount = dirtyBalances.get(uuid);
-            if (amount != null) {
-                saveDirtyBalance(uuid, amount);
+            java.util.concurrent.locks.ReentrantLock lock = getPlayerLock(uuid);
+            lock.lock();
+            try {
+                Double amount = dirtyBalances.get(uuid);
+                if (amount != null) {
+                    saveDirtyBalance(uuid, amount);
+                }
+                dirtyBalances.remove(uuid);
+            } finally {
+                lock.unlock();
             }
-            dirtyBalances.remove(uuid);
         }
     }
 

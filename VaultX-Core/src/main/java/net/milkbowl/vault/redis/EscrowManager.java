@@ -77,8 +77,12 @@ public class EscrowManager implements VaultEscrowAPI {
             future.complete(new EscrowResult(false, Vault.getMessage("escrow.disabled", "§cEscrow is disabled on this server."), null));
             return future;
         }
-        if (sender == null || receiver == null || Double.isNaN(amount) || Double.isInfinite(amount) || amount <= 0) {
+        if (sender == null || receiver == null || !net.milkbowl.vault.util.MoneyMath.isValidPositive(amount)) {
             future.complete(new EscrowResult(false, Vault.getMessage("escrow.invalid-parameters", "§cInvalid escrow parameters."), null));
+            return future;
+        }
+        if (sender.getUniqueId().equals(receiver.getUniqueId())) {
+            future.complete(new EscrowResult(false, Vault.getMessage("escrow.self-escrow", "§cYou cannot create an escrow with yourself."), null));
             return future;
         }
 
@@ -89,6 +93,10 @@ public class EscrowManager implements VaultEscrowAPI {
             return future;
         }
         final double finalAmountParam = createEvent.getAmount();
+        if (!net.milkbowl.vault.util.MoneyMath.isValidPositive(finalAmountParam)) {
+            future.complete(new EscrowResult(false, Vault.getMessage("escrow.invalid-parameters", "§cInvalid escrow parameters."), null));
+            return future;
+        }
         final long finalTimeoutParam = createEvent.getTimeoutSec();
 
         final String safeCurrency = (currency == null || currency.trim().isEmpty()) ? "default" : currency.trim();
@@ -159,7 +167,8 @@ public class EscrowManager implements VaultEscrowAPI {
 
                 future.complete(new EscrowResult(true, Vault.getMessage("escrow.started", "&aEscrow transaction successfully started."), escrowId));
             } catch (Exception e) {
-                future.complete(new EscrowResult(false, Vault.getMessage("general.unknown-error", "&cAn error occurred: %error%").replace("%error%", e.getMessage()), null));
+                String err = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+                future.complete(new EscrowResult(false, Vault.getMessage("general.unknown-error", "&cAn error occurred: %error%").replace("%error%", err), null));
             } finally {
                 if (redis != null && locked) {
                     redis.releaseLock(lockKey, lockVal);
@@ -173,7 +182,7 @@ public class EscrowManager implements VaultEscrowAPI {
         java.util.concurrent.CompletableFuture<VaultEscrowAPI.EscrowResult> future = new java.util.concurrent.CompletableFuture<>();
         net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
             if (!processingEscrows.add(escrowId)) {
-                future.complete(new EscrowResult(false, "Cette transaction est déjà en cours de traitement.", null));
+                future.complete(new EscrowResult(false, Vault.getMessage("escrow.already-processing", "§cThis escrow transaction is already being processed."), null));
                 return;
             }
             VaultRedisManager redis = getRedisManager();
@@ -244,7 +253,8 @@ public class EscrowManager implements VaultEscrowAPI {
                     future.complete(new EscrowResult(false, Vault.getMessage("escrow.release-deposit-failed", "&cFailed to deposit funds to the receiver."), null));
                 }
             } catch (Exception e) {
-                future.complete(new EscrowResult(false, Vault.getMessage("general.unknown-error", "&cAn error occurred: %error%").replace("%error%", e.getMessage()), null));
+                String err = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+                future.complete(new EscrowResult(false, Vault.getMessage("general.unknown-error", "&cAn error occurred: %error%").replace("%error%", err), null));
             } finally {
                 processingEscrows.remove(escrowId);
                 if (redis != null && locked) {
@@ -259,7 +269,7 @@ public class EscrowManager implements VaultEscrowAPI {
         java.util.concurrent.CompletableFuture<VaultEscrowAPI.EscrowResult> future = new java.util.concurrent.CompletableFuture<>();
         net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
             if (!processingEscrows.add(escrowId)) {
-                future.complete(new EscrowResult(false, "Cette transaction est déjà en cours de traitement.", null));
+                future.complete(new EscrowResult(false, Vault.getMessage("escrow.already-processing", "§cThis escrow transaction is already being processed."), null));
                 return;
             }
             VaultRedisManager redis = getRedisManager();
@@ -336,7 +346,8 @@ public class EscrowManager implements VaultEscrowAPI {
                     future.complete(new EscrowResult(false, Vault.getMessage("escrow.refund-deposit-failed", "&cFailed to refund funds to the sender."), null));
                 }
             } catch (Exception e) {
-                future.complete(new EscrowResult(false, Vault.getMessage("general.unknown-error", "&cAn error occurred: %error%").replace("%error%", e.getMessage()), null));
+                String err = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+                future.complete(new EscrowResult(false, Vault.getMessage("general.unknown-error", "&cAn error occurred: %error%").replace("%error%", err), null));
             } finally {
                 processingEscrows.remove(escrowId);
                 if (redis != null && locked) {

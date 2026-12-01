@@ -30,6 +30,7 @@ commands:
     deposit-failed: "&cFailed to deposit funds into recipient's account."
     tx-failed: "&cTransaction failed: %error%"
   exchange:
+    disabled: "&cCurrency exchange module is disabled."
     success: "&a&l✔ &aExchange complete: %message%"
     failure: "&c&l❌ &cExchange failed: %message%"
     rates-header: "&b&l=== Current Exchange Rates ==="
@@ -39,6 +40,7 @@ commands:
     converting: "&eConverting..."
     rates-usage: "&cUsage: /vaultx exchange <from> <to> <amount> or rates"
   mailbox:
+    only-players: "&cOnly players can manage their mailbox."
     usage: "&cUsage: /vaultx mailbox [claim/claimall/list]"
     empty: "&cYour mailbox is empty."
     claimed-one: "&a&l[Mailbox] &aYou claimed &e%amount% &7(%currency%) &asent by &f%sender%&a."
@@ -56,6 +58,7 @@ commands:
     chat-pending: "§fYou have §e%count% §funclaimed transaction(s)."
     chat-info: "§fType §e/vx mailbox §fto open your mailbox and claim your funds!"
   top:
+    divider: "&6&m+---------------------------------------------------+"
     invalid-page: "&cInvalid page number."
     redis-not-enabled: "&c&l[VaultX] &cRedis is not enabled. Wealth leaderboard is unavailable."
     no-data: "&e&l[VaultX Rich List] &cNo data found for currency '%currency%'."
@@ -97,6 +100,7 @@ commands:
     audit-fetching: "&eFetching security audits... Please wait."
     audit-empty: "&e&l[VaultX Audit] &cNo audit logs found for '%target%' on page %page%."
     audit-header: "&b&l=== VaultX Security Audits (Page %page%) ==="
+    audit-entry: "&7[%time%] %color%%action% &f%player%%amount% &7- %details%"
     audit-footer: "&b&l======================================="
     stats-fetching: "&eFetching telemetry statistics... Please wait."
     stats-header: "&b&l=== VaultX Telemetry & Statistics ==="
@@ -107,6 +111,7 @@ commands:
     stats-supply-header: "&b-- Money Supply (%source%) --"
     stats-supply-entry: "  &f%currency% :"
     stats-supply-details: "  &7- Total Money: &a%total% &7| Accounts: &e%accounts% &7| Avg: &a%avg%"
+    stats-supply-unavailable: "  &7- Statistics not available."
     stats-footer: "&b&l======================================"
     report-invalid-days: "&cInvalid number of days. Using default value: 7 days."
     report-fetching: "&eGenerating inflation analysis report... Please wait."
@@ -142,6 +147,79 @@ commands:
       success: "&a&l✔ [VaultX Export] &aExported &e%count% &arecords to &f%file%"
       empty: "&e&l[VaultX Export] &cNo data found to export."
       failed: "&c&l❌ [VaultX Export] &cExport failed: %error%"
+    snapshot:
+      disabled: "&cSnapshot API is not available."
+      usage: "&cUsage: /vaultx admin snapshot <create [label] | list | rollback <id> [player] | delete <id>>"
+      creating: "&eCreating atomic economy snapshot..."
+      created: "&a✔ Snapshot created! ID: &e%id% &7(%accounts% accounts, Net Worth: %worth%)"
+      list-empty: "&cNo snapshots found."
+      list-header: "&6--- VaultX Economy Snapshots ---"
+      rollback-usage: "&cUsage: /vaultx admin snapshot rollback <snapshotId> [player]"
+      rolling-back-player: "&eRolling back player &f%player% &eto snapshot &f%id%&e..."
+      rollback-player-success: "&a✔ Successfully restored player &e%player% &ato snapshot &e%id%&a!"
+      rollback-player-failed: "&cFailed to restore player snapshot. Snapshot ID or player data not found."
+      rolling-back-server: "&eRolling back ENTIRE SERVER economy to snapshot &f%id%&e..."
+      rollback-server-success: "&a✔ SERVER ECONOMY ROLLBACK COMPLETE! All account balances restored to snapshot &e%id%&a!"
+      rollback-server-failed: "&cFailed to restore server snapshot. Invalid Snapshot ID."
+      delete-usage: "&cUsage: /vaultx admin snapshot delete <snapshotId>"
+      deleted: "&a✔ Deleted snapshot &e%id%"
+      delete-failed: "&cFailed to delete snapshot."
+  crypto:
+    disabled: "&cCrypto feature is not initialized."
+    usage: "&cUsage: /vaultx crypto <wallet|mine|transfer> ..."
+    wallet: "&aWallet Address: &f%address% &7| Balance: &e%balance% %crypto%"
+    mine-cooldown: "&cYou must wait %seconds%s before mining again."
+    mine-amount-admin-only: "&cOnly administrators can specify a custom mining amount."
+    transfer-usage: "&cUsage: /vaultx crypto transfer <to> <crypto> <amount>"
+    transfer-not-owner: "&cYou can only transfer crypto from your own wallet!"
+    transfer-success: "&aCrypto transfer successful!"
+    transfer-failed: "&cCrypto transfer failed. Check address or balance."
+  staking:
+    disabled: "&cStaking feature is not initialized."
+    usage: "&cUsage: /vaultx staking <create|claim|list> ..."
+    create-usage: "&cUsage: /vaultx staking create <currency> <amount> <durationDays>"
+    invalid-duration: "&cDuration must be between 1 and %max% days."
+    claim-usage: "&cUsage: /vaultx staking claim <depositId>"
+    claim-success: "&aStake claimed!"
+    list-header: "&e=== Your Active Stakes ==="
+    list-empty: "&7You have no active stakes."
+    list-entry: "&7%id% &8| &a%amount% %currency% &8| Rate: &e%rate%%"
+  auction:
+    disabled: "&cAuction feature is not initialized."
+    usage: "&cUsage: /vaultx auction <create|bid|cancel|list> ..."
+    create-usage: "&cUsage: /vaultx auction create <startingPrice> <durationMinutes> [currency]"
+    invalid-duration: "&cDuration must be between 1 and %max% minutes."
+    hold-item: "&cHold an item in your main hand to list in auction."
+    created: "&aAuction created successfully! ID: &e%id%"
+    create-failed: "&cFailed to create auction."
+    bid-usage: "&cUsage: /vaultx auction bid <auctionId> <amount>"
+    cancel-usage: "&cUsage: /vaultx auction cancel <auctionId>"
+    cancelled: "&aAuction cancelled and item returned!"
+    list-header: "&e=== Active Auctions ==="
+    list-empty: "&7No active auctions right now."
+    list-entry: "&7[%id%] &f%item% &8| Bid: &a%bid% %currency%"
+  credit:
+    disabled: "&cCredit feature is not initialized."
+    usage: "&cUsage: /vaultx credit <score|limit> ..."
+    score: "&aCredit Score for &f%player%&a: &e%score%"
+    limit-usage: "&cUsage: /vaultx credit limit <player> <currency> <limit>"
+  analytics:
+    disabled: "&cAnalytics module is unavailable."
+    header: "&e&lVaultX Analytics &7(%currency%)"
+    total-supply: "&7• Total Supply: &a%amount%"
+    avg-balance: "&7• Avg Balance: &a%amount%"
+    volume-24h: "&7• 24h Volume: &a%amount%"
+  audit:
+    disabled: "&cAudit module is unavailable."
+    usage: "&cUsage: /vaultx audit <player> [limit]"
+    invalid-limit: "&cInvalid limit number!"
+    header: "&6&lVaultX Audit Log &7(%player%)"
+    empty: "&7No transaction logs found."
+  payoffline:
+    disabled: "&cMailbox module is disabled."
+    usage: "&cUsage: /vaultx payoffline <player> <currency> <amount> [reason]"
+    success: "&aSuccessfully sent offline payment of &e%amount% %currency% &ato &e%player%&a!"
+    failed: "&cFailed to send offline payment."
   migrate:
     usage: "&cUsage: /vaultx migrate <sqlite-to-mysql|sqlite-to-postgres|essentials|playerpoints> [currency]"
     started: "&e&l[VaultX Migration] &eStarting migration &f%type%&e in the background..."
@@ -156,7 +234,7 @@ commands:
     usage-release: "&cUsage: /vaultx escrow release <id>"
     releasing: "&eReleasing escrow %id%..."
     usage-refund: "&cUsage: /vaultx escrow refund <id>"
-    refunding: "&eRefunding escrow %id%...Post"
+    refunding: "&eRefunding escrow %id%..."
     only-players-list: "&cOnly players can list their active escrows."
     fetching: "&eFetching your active escrows..."
     empty: "&e&l[VaultX Escrow] &cYou have no active escrow transactions."
@@ -175,6 +253,13 @@ commands:
   menu:
     only-players: "&cOnly players can open the menu."
     gui-not-enabled: "&c&l[VaultX] &cThe GUI menu is not enabled."
+    disabled: "&cThe GUI dashboard is currently unavailable."
+  logs:
+    usage: "&cUsage: /vaultx logs <player> [page]"
+    fetching: "&eFetching transaction logs for %player%..."
+    empty: "&d&l[VaultX Logs] &cNo transaction logs found for %player% on page %page%."
+    header: "&b&l=== Transaction Logs: %player% (Page %page%) ==="
+    footer: "&b&l========================================="
   help:
     header: "&b&l=== VaultX Command Help ==="
     menu: "&e/%label% menu &7- Open the interactive dashboard (GUI)"
@@ -298,6 +383,13 @@ bank:
   no-permission-action: "&cYou do not have the required permissions to do that."
   
   create-success: "&a&l✔ &aShared bank account &e%name% &asuccessfully created. You are the OWNER."
+  create-failed: "&cFailed to create bank account: %error%"
+  creation-insufficient-funds: "&cCreating a bank account costs %cost%. Insufficient funds."
+  max-accounts-exceeded: "&cYou cannot own more than %limit% bank accounts."
+  member-limit-reached: "&c&l❌ &cThis bank has reached its maximum member limit (&e%max%&c)."
+  fetching-balance: "&eRetrieving balance..."
+  no-banks: "&cYou are not part of any shared bank account."
+  unknown-subcommand: "&cUnknown bank subcommand."
   delete-success: "&a&l✔ &aShared bank account &e%name% &ahas been deleted."
   balance: "&a&l[Bank] &aAccount &e%name%&a balance: &e%amount%"
   
@@ -425,6 +517,9 @@ atms:
 
 escrow:
   disabled: "&cEscrow transactions are currently disabled."
+  invalid-parameters: "&cInvalid escrow parameters."
+  self-escrow: "&cYou cannot create an escrow with yourself."
+  already-processing: "&cThis escrow transaction is already being processed."
   limit-exceeded: "&cYou have reached the maximum allowed active escrows (%limit%)."
   lock-active: "&cAccount lock active. Please try again."
   insufficient-funds: "&cYou do not have enough funds or the transaction failed."
@@ -457,6 +552,7 @@ dividends:
 # Discord Integration Messages
 # =======================================================
 discord:
+  disabled: "&cDiscord integration is disabled."
   link-code-generated: "&a&l[Discord] &fYour verification link code is: &e&l%code% &7(expires in %expire% minutes)."
   link-code-ratelimit: "&c[Discord] Please wait before generating another link code."
   link-usage: "&cUsage: /vx discord link OR /vx discord status"
@@ -492,6 +588,9 @@ blackmarket:
 
 auctions:
   items-claimed: "&a&l[Auction] &aYou received &e%count% &aitem(s) from auction claims!"
+
+milestones:
+  reached: "&6&l[Milestone] &e%player% &fjust reached the milestone &a%title% &7(%amount% %currency%)!"
 
 gui:
   previous-page: "&e◀ Previous Page"

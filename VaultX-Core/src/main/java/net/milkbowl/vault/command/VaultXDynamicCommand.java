@@ -33,7 +33,8 @@ public class VaultXDynamicCommand extends Command {
         if (getPermission() != null && !getPermission().isEmpty() && !sender.hasPermission(getPermission())) {
             String msg = getPermissionMessage();
             if (msg == null || msg.isEmpty()) {
-                msg = "§cVous n'avez pas la permission d'exécuter cette commande !";
+                msg = net.milkbowl.vault.Vault.getMessage("general.no-permission",
+                        "§cYou do not have permission to execute this command!");
             }
             sender.sendMessage(msg);
             return true;
