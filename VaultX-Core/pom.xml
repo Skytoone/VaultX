@@ -18,7 +18,7 @@
     </properties>
 
     <dependencies>
-        <!-- VaultX API Module -->
+        <!-- VaultX API Module (already includes standard VaultAPI) -->
         <dependency>
             <groupId>fr.skynex.vaultx</groupId>
             <artifactId>VaultX-API</artifactId>
@@ -32,14 +32,6 @@
             <artifactId>spigot-api</artifactId>
             <version>1.8.8-R0.1-SNAPSHOT</version>
             <scope>provided</scope>
-        </dependency>
-
-        <!-- Standard Vault API to be shaded -->
-        <dependency>
-            <groupId>net.milkbowl.vault</groupId>
-            <artifactId>VaultAPI</artifactId>
-            <version>${api.version}</version>
-            <scope>compile</scope>
         </dependency>
 
         <!-- Modern bStats metrics -->
@@ -170,7 +162,6 @@
                     <artifactSet>
                         <includes>
                             <include>fr.skynex.vaultx:VaultX-API</include>
-                            <include>net.milkbowl.vault:VaultAPI</include>
                             <include>org.bstats:*</include>
                             <include>redis.clients:jedis</include>
                             <include>org.apache.commons:commons-pool2</include>
