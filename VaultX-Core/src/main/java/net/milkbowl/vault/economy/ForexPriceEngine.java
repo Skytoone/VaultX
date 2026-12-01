@@ -110,18 +110,21 @@ public class ForexPriceEngine {
                 }
 
                 net.milkbowl.vault.util.FoliaScheduler.runSync(plugin, () -> {
-                    String prefix = Vault.getMessage("forex.broadcast-prefix", "&6&l[VaultX Forex] &e📢 ÉVÉNEMENT BOURSIER : ");
+                    String prefix = Vault.getMessage("forex.broadcast-prefix", "&6&l[VaultX Forex] &e⚡ MARKET EVENT: ");
                     String colorCode = isBoom ? "§a" : "§c";
                     String announcement = prefix + colorCode + eventMessage;
 
                     Bukkit.broadcastMessage(announcement);
 
                     for (Player p : Bukkit.getOnlinePlayers()) {
-                        if (isBoom) {
-                            net.milkbowl.vault.util.VaultXVisuals.playSuccessSound(p);
-                        } else {
-                            net.milkbowl.vault.util.VaultXVisuals.playFailureSound(p);
-                        }
+                        net.milkbowl.vault.util.FoliaScheduler.runEntitySync(plugin, p, () -> {
+                            if (!p.isOnline()) return;
+                            if (isBoom) {
+                                net.milkbowl.vault.util.VaultXVisuals.playSuccessSound(p);
+                            } else {
+                                net.milkbowl.vault.util.VaultXVisuals.playFailureSound(p);
+                            }
+                        });
                     }
                 });
             }

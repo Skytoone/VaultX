@@ -336,27 +336,29 @@ public class ServiceRegistry {
         plugin.getServer().getServicesManager().unregisterAll(plugin);
         net.milkbowl.vault.util.FoliaScheduler.cancelTasks(plugin);
 
-        if (net.milkbowl.vault.redis.VaultRedisManager.getInstance() != null) {
-            net.milkbowl.vault.redis.VaultRedisManager.getInstance().close();
-        }
-        if (net.milkbowl.vault.redis.VaultPostgresManager.getInstance() != null) {
-            net.milkbowl.vault.redis.VaultPostgresManager.getInstance().close();
-        }
-        if (escrowManager != null) escrowManager.close();
-        if (exchangeRateManager != null) exchangeRateManager.close();
-        if (subscriptionManager != null) subscriptionManager.close();
-        if (dynamicPricingManager != null) dynamicPricingManager.close();
-        if (discordManager != null) discordManager.close();
-        if (centralBankManager != null) centralBankManager.close();
-        if (paydayManager != null) paydayManager.close();
-        if (blackMarketManager != null) blackMarketManager.close();
-        if (stockExchangeManager != null) stockExchangeManager.close();
-        if (loanManager != null) loanManager.close();
-        if (bankBackupManager != null) bankBackupManager.close();
-        if (failoverManager != null) failoverManager.close();
-        if (firewall != null) {
-            try { firewall.close(); } catch (Exception e) { plugin.getLogger().warning("[Vault] Exception closing TransactionFirewall: " + e.getMessage()); }
-        }
+        closeQuietly(plugin, "VaultRedisManager", () -> {
+            if (net.milkbowl.vault.redis.VaultRedisManager.getInstance() != null) {
+                net.milkbowl.vault.redis.VaultRedisManager.getInstance().close();
+            }
+        });
+        closeQuietly(plugin, "VaultPostgresManager", () -> {
+            if (net.milkbowl.vault.redis.VaultPostgresManager.getInstance() != null) {
+                net.milkbowl.vault.redis.VaultPostgresManager.getInstance().close();
+            }
+        });
+        if (escrowManager != null) closeQuietly(plugin, "EscrowManager", escrowManager::close);
+        if (exchangeRateManager != null) closeQuietly(plugin, "ExchangeRateManager", exchangeRateManager::close);
+        if (subscriptionManager != null) closeQuietly(plugin, "SubscriptionManager", subscriptionManager::close);
+        if (dynamicPricingManager != null) closeQuietly(plugin, "DynamicPricingManager", dynamicPricingManager::close);
+        if (discordManager != null) closeQuietly(plugin, "DiscordManager", discordManager::close);
+        if (centralBankManager != null) closeQuietly(plugin, "CentralBankManager", centralBankManager::close);
+        if (paydayManager != null) closeQuietly(plugin, "PaydayManager", paydayManager::close);
+        if (blackMarketManager != null) closeQuietly(plugin, "BlackMarketManager", blackMarketManager::close);
+        if (stockExchangeManager != null) closeQuietly(plugin, "StockExchangeManager", stockExchangeManager::close);
+        if (loanManager != null) closeQuietly(plugin, "LoanManager", loanManager::close);
+        if (bankBackupManager != null) closeQuietly(plugin, "BankBackupManager", bankBackupManager::close);
+        if (failoverManager != null) closeQuietly(plugin, "LocalFailoverManager", failoverManager::close);
+        if (firewall != null) closeQuietly(plugin, "TransactionFirewall", firewall::close);
 
         net.milkbowl.vault.listener.PhysicalEconomyListener.cleanup();
 
@@ -388,5 +390,15 @@ public class ServiceRegistry {
         creditManager = null;
         advancedBankingService = null;
         sharedAsyncExecutor = null;
+    }
+
+    private static void closeQuietly(org.bukkit.plugin.Plugin plugin, String name, Runnable closeAction) {
+        try {
+            closeAction.run();
+        } catch (Throwable t) {
+            if (plugin != null) {
+                plugin.getLogger().warning("[Vault] Exception closing " + name + ": " + t.getMessage());
+            }
+        }
     }
 }

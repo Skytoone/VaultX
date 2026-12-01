@@ -18,7 +18,8 @@ public class ExchangeRateRepository {
 
     public Map<String, Double> loadRates() {
         Map<String, Double> rates = new HashMap<>();
-        Map<String, Double> dbRates = Vault.getFailoverManager().getExchangeRates();
+        net.milkbowl.vault.redis.LocalFailoverManager fm = Vault.getFailoverManager();
+        Map<String, Double> dbRates = fm != null ? fm.getExchangeRates() : null;
         if (dbRates != null && !dbRates.isEmpty()) {
             for (Map.Entry<String, Double> entry : dbRates.entrySet()) {
                 rates.put(entry.getKey().toLowerCase(), entry.getValue());
@@ -45,7 +46,10 @@ public class ExchangeRateRepository {
 
     public void saveRate(String currency, double rate) {
         net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
-            Vault.getFailoverManager().saveExchangeRate(currency, rate);
+            net.milkbowl.vault.redis.LocalFailoverManager fm = Vault.getFailoverManager();
+            if (fm != null) {
+                fm.saveExchangeRate(currency, rate);
+            }
 
             VaultRedisManager redis = VaultRedisManager.getInstance();
             if (redis != null && redis.isOnline()) {

@@ -93,6 +93,21 @@ public class DynamicPricingManager {
         if (!baselineSupplies.containsKey("default")) {
             baselineSupplies.put("default", 1000000.0);
         }
+        // Apply persisted dynamic baseline overrides from economic_settings if available
+        LocalFailoverManager failover = Vault.getFailoverManager();
+        if (failover != null) {
+            for (String key : new ArrayList<>(baselineSupplies.keySet())) {
+                try {
+                    String saved = failover.getSetting("dp_baseline_" + key);
+                    if (saved != null) {
+                        double val = Double.parseDouble(saved);
+                        if (net.milkbowl.vault.util.MoneyMath.isValidPositive(val)) {
+                            baselineSupplies.put(key, val);
+                        }
+                    }
+                } catch (Exception ignored) {}
+            }
+        }
     }
 
     private void startScheduler() {
@@ -165,26 +180,34 @@ public class DynamicPricingManager {
         Economy econ = rsp != null ? rsp.getProvider() : null;
 
         if (econ != null) {
-            java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
-            FoliaScheduler.runSync(plugin, () -> {
-                try {
-                    for (Player player : Bukkit.getOnlinePlayers()) {
-                        try {
-                            if (currency.equalsIgnoreCase("default")) {
-                                onlineSupplyAdder.add(Math.max(0.0, econ.getBalance(player)));
-                            } else if (econ instanceof MultiCurrencyEconomy) {
-                                onlineSupplyAdder.add(Math.max(0.0, ((MultiCurrencyEconomy) econ).getCurrencyBalance(player, currency)));
-                            }
-                        } catch (Throwable ignored) {}
-                    }
-                } finally {
-                    latch.countDown();
+            Runnable collectOnline = () -> {
+                for (Player player : Bukkit.getOnlinePlayers()) {
+                    try {
+                        if (currency.equalsIgnoreCase("default")) {
+                            onlineSupplyAdder.add(Math.max(0.0, econ.getBalance(player)));
+                        } else if (econ instanceof MultiCurrencyEconomy) {
+                            onlineSupplyAdder.add(Math.max(0.0, ((MultiCurrencyEconomy) econ).getCurrencyBalance(player, currency)));
+                        }
+                    } catch (Throwable ignored) {}
                 }
-            });
-            try {
-                latch.await(5, java.util.concurrent.TimeUnit.SECONDS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
+            };
+            if (Bukkit.isPrimaryThread()) {
+                // Avoid self-deadlock when called on the main server thread
+                collectOnline.run();
+            } else {
+                java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+                FoliaScheduler.runSync(plugin, () -> {
+                    try {
+                        collectOnline.run();
+                    } finally {
+                        latch.countDown();
+                    }
+                });
+                try {
+                    latch.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
             }
         }
         double supply = onlineSupplyAdder.sum();
@@ -243,15 +266,20 @@ public class DynamicPricingManager {
     }
 
     public void setBaselineMoneySupply(String currency, double amount) {
+        if (!net.milkbowl.vault.util.MoneyMath.isValidPositive(amount)) return;
         String key = currency == null ? "default" : currency.toLowerCase();
         setBaselineMemoryAndConfig(key, amount);
-        recalculateSupplyAndMultiplier(key);
+        FoliaScheduler.runAsync(plugin, () -> recalculateSupplyAndMultiplier(key));
     }
 
     private void setBaselineMemoryAndConfig(String currencyKey, double amount) {
         baselineSupplies.put(currencyKey, amount);
-        plugin.getConfig().set("dynamic-pricing.baseline-supplies." + currencyKey, amount);
-        plugin.saveConfig();
+        // Persist in economic_settings table instead of calling plugin.saveConfig() off-thread
+        // (avoids thread-safety bugs and preserves comments in config.yml across all Spigot versions)
+        LocalFailoverManager failover = Vault.getFailoverManager();
+        if (failover != null) {
+            FoliaScheduler.runAsync(plugin, () -> failover.saveSetting("dp_baseline_" + currencyKey, String.valueOf(amount)));
+        }
     }
 
     public double getElasticity() {

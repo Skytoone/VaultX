@@ -21,72 +21,8 @@ commands:
     description: Main VaultX command for multicurrency economy management
     aliases: [vx]
     permission: vault.use
-  money:
-    description: Displays your balance or another player's balance
-    aliases: [balance, bal]
-    permission: vault.command.money
-  pay:
-    description: Pays a player from your balance
-    permission: vault.command.pay
-  baltop:
-    description: Displays the richest players
-    aliases: [moneytop]
-    permission: vault.top
-  bank:
-    description: Manage shared bank accounts
-    aliases: [sharedbank]
-    permission: vault.command.bank
-  loan:
-    description: Interact with the loan and debt system
-    aliases: [loans]
-    permission: vault.command.loan
-  mailbox:
-    description: Manage your offline transaction mailbox
-    aliases: [mail]
-    permission: vault.command.mailbox
-  escrow:
-    description: Secure trades via escrow
-    permission: vault.command.escrow
-  stocks:
-    description: Access the stock market
-    aliases: [stockmarket]
-    permission: vault.command.stocks
-  exchange:
-    description: Convert currencies
-    aliases: [forex, convert]
-    permission: vault.convert
-  eco:
-    description: Administrative economy commands
-    aliases: [economy]
-    permission: vault.admin
-  check:
-    description: Create physical economic checks
-    aliases: [cheque]
-    permission: vault.command.check
-  payday:
-    description: Displays details and countdown for your next salary payout
-    aliases: [salary]
-    permission: vault.command.payday
-  transactions:
-    description: View your transaction history in chat
-    aliases: [tx, history]
-    permission: vault.command.transactions
-  subscribe:
-    description: Manage your recurring payments and subscriptions
-    aliases: [subscriptions]
-    permission: vault.command.subscribe
-  dynamicpricing:
-    description: Dynamic pricing money supply engine settings and recalculations
-    aliases: [dp, dynamic]
-    permission: vault.admin
-  blackmarket:
-    description: Access the black market for money laundering
-    aliases: [launder, marchenoir, dirty]
-    permission: vault.command.blackmarket
-  discord:
-    description: Link and manage your Discord integration
-    aliases: [linkdiscord]
-    permission: vault.command.discord
+  # Standalone economy commands (/money, /pay, /baltop, /eco, /bank, /loan, /mailbox, /escrow, /stocks, /exchange, etc.)
+  # are registered dynamically by CommandRegistrationManager according to config.yml (modules & commands.override-existing).
 
 permissions:
   vault.use:
@@ -121,6 +57,21 @@ permissions:
     default: true
   vault.convert:
     description: Allows players to convert their currencies via command
+    default: true
+  vault.command.exchange:
+    description: Allows players to convert currencies via /vx exchange
+    default: true
+  vault.command.auction:
+    description: Allows players to create, bid on, and list auctions
+    default: true
+  vault.command.crypto:
+    description: Allows players to view and use crypto wallets
+    default: true
+  vault.command.staking:
+    description: Allows players to stake currencies for interest
+    default: true
+  vault.command.credit:
+    description: Allows players to check their credit score
     default: true
   vault.command.check:
     description: Allows signing physical economic checks

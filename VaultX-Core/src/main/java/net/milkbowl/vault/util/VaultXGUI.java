@@ -234,14 +234,14 @@ public class VaultXGUI implements Listener {
 
         event.setCancelled(true); // Complete exploit protection!
 
-        // Ignore clicks in the player's bottom inventory after cancelling
-        if (event.getClickedInventory() == null || !event.getClickedInventory().equals(event.getView().getTopInventory()))
+        // Ignore clicks outside or in the player's bottom inventory (avoids InventoryView 1.21 interface binary incompatibility)
+        int slot = event.getRawSlot();
+        if (slot < 0 || slot >= event.getInventory().getSize())
             return;
 
         if (!(event.getWhoClicked() instanceof Player))
             return;
         Player player = (Player) event.getWhoClicked();
-        int slot = event.getRawSlot();
 
         if (event.getCurrentItem() == null || event.getCurrentItem().getType() == Material.AIR)
             return;

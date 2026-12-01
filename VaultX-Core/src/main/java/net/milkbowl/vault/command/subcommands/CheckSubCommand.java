@@ -100,10 +100,13 @@ public class CheckSubCommand implements SubCommand {
             balance = econ.getBalance(player);
         } else if (econ instanceof MultiCurrencyEconomy mcEcon) {
             boolean known = false;
-            for (String c : mcEcon.getCurrencies()) {
-                if (c != null && c.equalsIgnoreCase(currency)) {
-                    known = true;
-                    break;
+            List<String> supported = mcEcon.getSupportedCurrencies();
+            if (supported != null) {
+                for (String c : supported) {
+                    if (c != null && c.equalsIgnoreCase(currency)) {
+                        known = true;
+                        break;
+                    }
                 }
             }
             if (!known) {

@@ -502,4 +502,36 @@ class VaultXCoreFixesTest {
         String escaped = net.milkbowl.vault.discord.DiscordManager.escapeJsonString(raw);
         assertEquals("Line1\\r\\nLine2\\t\\\"quoted\\\"\\\\path", escaped);
     }
+
+    @Test
+    void testForexExchangeImmuneToPumpAndDumpArbitrage() {
+        double startRate = 10.0; // e.g., Tokens = 10 default
+        double k = 0.001 / 100.0; // default config demand-factor = 0.001
+        double minRate = startRate * 0.05;
+        double maxRate = startRate * 20.0;
+
+        // 1) Huge single-shot buy (100M default -> Tokens) then immediate sell-back (0% tax worst case!)
+        double spentDefault = 100_000_000.0;
+        var buyQuote = ExchangeRateManager.quoteBuyFromDefault(startRate, spentDefault, maxRate, k);
+        assertTrue(buyQuote.outputAmount() > 0 && Double.isFinite(buyQuote.outputAmount()));
+        assertTrue(buyQuote.newRate() > startRate && buyQuote.newRate() <= maxRate);
+
+        var sellQuote = ExchangeRateManager.quoteSellToDefault(buyQuote.newRate(), buyQuote.outputAmount(), minRate, k);
+        assertTrue(sellQuote.outputAmount() <= spentDefault + 1e-3,
+                "Forex single-shot pump & dump must NEVER profit: spent=" + spentDefault + ", returned=" + sellQuote.outputAmount());
+
+        // 2) Buy 1M default -> Tokens in 1 shot, then sell back in 100 equal chunks
+        double spent2 = 1_000_000.0;
+        var buy2 = ExchangeRateManager.quoteBuyFromDefault(startRate, spent2, maxRate, k);
+        double chunk = buy2.outputAmount() / 100.0;
+        double curRate = buy2.newRate();
+        double totalReturned = 0.0;
+        for (int i = 0; i < 100; i++) {
+            var q = ExchangeRateManager.quoteSellToDefault(curRate, chunk, minRate, k);
+            totalReturned += q.outputAmount();
+            curRate = q.newRate();
+        }
+        assertTrue(totalReturned <= spent2 + 1e-3,
+                "Forex split-sell arbitrage must NEVER profit: spent=" + spent2 + ", returned=" + totalReturned);
+    }
 }

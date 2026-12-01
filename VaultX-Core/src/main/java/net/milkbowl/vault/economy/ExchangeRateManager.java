@@ -98,9 +98,28 @@ public class ExchangeRateManager implements CurrencyExchangeAPI {
     }
 
     private void startFluctuationScheduler() {
-        long ticks = updateInterval * 60L * 20L;
+        long safeInterval = Math.max(1L, updateInterval);
+        long ticks = safeInterval * 60L * 20L;
         fluctuationTask = net.milkbowl.vault.util.FoliaScheduler.runTimerAsync(plugin, () -> {
-            priceEngine.fluctuateRates(rates, initialRates, maxFluctuation, marketEventsEnabled, marketEventsChance);
+            net.milkbowl.vault.redis.VaultRedisManager redis = net.milkbowl.vault.redis.VaultRedisManager.getInstance();
+            String lockVal = UUID.randomUUID().toString();
+            boolean redisLocked = false;
+            if (redis != null && redis.isOnline()) {
+                int lockMs = (int) Math.min(Integer.MAX_VALUE, Math.max(30_000L, safeInterval * 60_000L - 5_000L));
+                redisLocked = redis.acquireLock("forex_fluctuation", lockVal, lockMs);
+                if (!redisLocked) {
+                    return; // Another server in the network is handling this interval
+                }
+            }
+            try {
+                synchronized (rateLock) {
+                    priceEngine.fluctuateRates(rates, initialRates, maxFluctuation, marketEventsEnabled, marketEventsChance);
+                }
+            } finally {
+                if (redis != null && redisLocked) {
+                    redis.releaseLock("forex_fluctuation", lockVal);
+                }
+            }
         }, ticks, ticks);
     }
 
@@ -128,13 +147,71 @@ public class ExchangeRateManager implements CurrencyExchangeAPI {
             return true;
         }
         if (econ instanceof MultiCurrencyEconomy mc) {
-            for (String c : mc.getCurrencies()) {
-                if (c != null && c.equalsIgnoreCase(key)) {
-                    return true;
+            List<String> supported = mc.getSupportedCurrencies();
+            if (supported != null) {
+                for (String c : supported) {
+                    if (c != null && c.equalsIgnoreCase(key)) {
+                        return true;
+                    }
                 }
             }
         }
         return false;
+    }
+
+    public record SlippageQuote(double outputAmount, double newRate) {}
+
+    /**
+     * Exact exponential bonding-curve integral for selling {@code amount} units of a custom currency
+     * into default currency: R(q) = max(minRate, R0 * exp(-k * q)).
+     */
+    public static SlippageQuote quoteSellToDefault(double startRate, double amount, double minRate, double k) {
+        if (k <= 0.0 || amount <= 0.0 || startRate <= 0.0) {
+            return new SlippageQuote(amount * startRate, startRate);
+        }
+        double floor = Math.max(1e-6, minRate);
+        if (startRate <= floor) {
+            return new SlippageQuote(amount * floor, floor);
+        }
+        double maxDropQty = Math.log(startRate / floor) / k;
+        if (amount <= maxDropQty) {
+            double expArg = k * amount;
+            double defaultOut = expArg < 1e-9
+                    ? startRate * amount
+                    : startRate * (-Math.expm1(-expArg)) / k;
+            double newRate = Math.max(floor, startRate * Math.exp(-expArg));
+            return new SlippageQuote(defaultOut, newRate);
+        }
+        double defaultBeforeFloor = (startRate - floor) / k;
+        double remaining = amount - maxDropQty;
+        return new SlippageQuote(defaultBeforeFloor + (remaining * floor), floor);
+    }
+
+    /**
+     * Exact inverse exponential bonding-curve integral for buying a custom currency
+     * with {@code defaultAmount} default currency: R(q) = min(maxRate, R0 * exp(k * q)).
+     * Path-independent: buying then selling immediately can never yield a profit even at 0% tax.
+     */
+    public static SlippageQuote quoteBuyFromDefault(double startRate, double defaultAmount, double maxRate, double k) {
+        if (k <= 0.0 || defaultAmount <= 0.0 || startRate <= 0.0) {
+            return new SlippageQuote(defaultAmount / startRate, startRate);
+        }
+        double ceiling = Math.max(startRate, maxRate);
+        if (startRate >= ceiling) {
+            return new SlippageQuote(defaultAmount / ceiling, ceiling);
+        }
+        double maxCostBeforeCap = (ceiling - startRate) / k;
+        if (defaultAmount <= maxCostBeforeCap) {
+            double ratio = (k * defaultAmount) / startRate;
+            double unitsOut = ratio < 1e-9
+                    ? defaultAmount / startRate
+                    : Math.log1p(ratio) / k;
+            double newRate = Math.min(ceiling, startRate + (k * defaultAmount));
+            return new SlippageQuote(unitsOut, newRate);
+        }
+        double qtyBeforeCap = Math.log(ceiling / startRate) / k;
+        double excessDefault = defaultAmount - maxCostBeforeCap;
+        return new SlippageQuote(qtyBeforeCap + (excessDefault / ceiling), ceiling);
     }
 
     public ConversionResult convert(Player player, String fromCurrency, String toCurrency, double amount) {
@@ -160,120 +237,156 @@ public class ExchangeRateManager implements CurrencyExchangeAPI {
             return new ConversionResult(false, "Unknown or unsupported currency.", 0, 0, 0);
         }
 
-        double fromRate = getRate(from);
-        double toRate = getRate(to);
-        if (fromRate <= 0.0 || toRate <= 0.0) {
-            return new ConversionResult(false, "Invalid exchange rate.", 0, 0, 0);
-        }
+        synchronized (rateLock) {
+            double fromRate = getRate(from);
+            double toRate = getRate(to);
+            if (fromRate <= 0.0 || toRate <= 0.0) {
+                return new ConversionResult(false, "Invalid exchange rate.", 0, 0, 0);
+            }
 
-        double playerFromBal = 0;
-        if (from.equals("default")) {
-            playerFromBal = econ.getBalance(player);
-        } else if (econ instanceof MultiCurrencyEconomy) {
-            playerFromBal = ((MultiCurrencyEconomy) econ).getCurrencyBalance(player, from);
-        }
-
-        if (playerFromBal < amount) {
-            return new ConversionResult(false, "Insufficient funds in " + fromCurrency.toUpperCase() + ".", 0,
-                    playerFromBal, 0);
-        }
-
-        double defaultVal = amount * fromRate;
-
-        double tax = 0.0;
-        boolean taxesEnabled = plugin.getConfig().getBoolean("central-bank.taxes.enabled", false);
-        double taxPct = plugin.getConfig().getDouble("central-bank.taxes.exchange-tax-percent", 1.0);
-        if (taxesEnabled && taxPct > 0) {
-            tax = defaultVal * (taxPct / 100.0);
-            defaultVal -= tax;
-        }
-
-        double targetVal = defaultVal / toRate;
-
-        EconomyResponse wRes;
-        if (from.equals("default")) {
-            wRes = econ.withdrawPlayer(player, amount);
-        } else if (econ instanceof MultiCurrencyEconomy) {
-            wRes = ((MultiCurrencyEconomy) econ).withdrawCurrencyPlayer(player, from, amount);
-        } else {
-            return new ConversionResult(false, "Multi-currency transactions are not supported.", 0, 0, 0);
-        }
-
-        if (!wRes.transactionSuccess()) {
-            return new ConversionResult(false, "Withdrawal failed: " + wRes.errorMessage, 0, playerFromBal, 0);
-        }
-
-        EconomyResponse dRes;
-        if (to.equals("default")) {
-            dRes = econ.depositPlayer(player, targetVal);
-        } else if (econ instanceof MultiCurrencyEconomy) {
-            dRes = ((MultiCurrencyEconomy) econ).depositCurrencyPlayer(player, to, targetVal);
-        } else {
+            double playerFromBal = 0;
             if (from.equals("default")) {
-                econ.depositPlayer(player, amount);
+                playerFromBal = econ.getBalance(player);
+            } else if (econ instanceof MultiCurrencyEconomy) {
+                playerFromBal = ((MultiCurrencyEconomy) econ).getCurrencyBalance(player, from);
             } else {
-                ((MultiCurrencyEconomy) econ).depositCurrencyPlayer(player, from, amount);
+                return new ConversionResult(false, "Multi-currency transactions are not supported.", 0, 0, 0);
             }
-            return new ConversionResult(false, "Deposit failed: target currency unsupported.", 0, 0, 0);
-        }
 
-        if (!dRes.transactionSuccess()) {
+            if (playerFromBal < amount) {
+                return new ConversionResult(false, "Insufficient funds in " + fromCurrency.toUpperCase() + ".", 0,
+                        playerFromBal, 0);
+            }
+
+            double k = (enabled && demandFactor > 0.0) ? (demandFactor / 100.0) : 0.0;
+
+            // Step 1: Sell `from` into default currency with exact path-independent slippage
+            double defaultVal;
+            double newFromRate = fromRate;
             if (from.equals("default")) {
-                econ.depositPlayer(player, amount);
+                defaultVal = amount;
             } else {
-                ((MultiCurrencyEconomy) econ).depositCurrencyPlayer(player, from, amount);
+                double minFromRate = initialRates.getOrDefault(from, fromRate) * 0.05;
+                SlippageQuote sellQuote = quoteSellToDefault(fromRate, amount, minFromRate, k);
+                defaultVal = sellQuote.outputAmount();
+                newFromRate = sellQuote.newRate();
             }
-            return new ConversionResult(false, "Deposit failed: " + dRes.errorMessage, 0, playerFromBal, 0);
-        }
 
-        if (tax > 0) {
-            String treasury = plugin.getConfig().getString("central-bank.taxes.treasury-account", "tresor_public");
-            econ.bankDeposit(treasury, tax);
-        }
+            // Step 2: Apply dynamic exchange tax (honors /vx admin tax set exchange <pct>)
+            double tax = 0.0;
+            net.milkbowl.vault.economy.CentralBankManager cb = net.milkbowl.vault.Vault.getCentralBankManager();
+            double taxPct;
+            if (cb != null) {
+                taxPct = cb.getExchangeTaxPercent();
+            } else {
+                boolean taxesEnabled = plugin.getConfig().getBoolean("central-bank.taxes.enabled", false);
+                taxPct = taxesEnabled
+                        ? net.milkbowl.vault.Vault.getDynamicTaxPercent("exchange",
+                                plugin.getConfig().getDouble("central-bank.taxes.exchange-tax-percent", 1.0))
+                        : 0.0;
+            }
+            if (taxPct > 0.0) {
+                tax = net.milkbowl.vault.util.MoneyMath.percent(defaultVal, taxPct);
+                defaultVal = net.milkbowl.vault.util.MoneyMath.subtractNonNegative(defaultVal, tax);
+            }
 
-        if (enabled) {
-            synchronized (rateLock) {
-                if (!from.equals("default")) {
-                    double current = getRate(from);
-                    double reduction = current * (amount * demandFactor / 100.0);
-                    double newRate = Math.max(current - reduction, initialRates.getOrDefault(from, 1.0) * 0.05);
-                    saveRate(from, newRate);
+            // Step 3: Buy `to` from default currency with exact path-independent slippage
+            double targetVal;
+            double newToRate = toRate;
+            if (to.equals("default")) {
+                targetVal = defaultVal;
+            } else {
+                double maxToRate = initialRates.getOrDefault(to, toRate) * 20.0;
+                SlippageQuote buyQuote = quoteBuyFromDefault(toRate, defaultVal, maxToRate, k);
+                targetVal = buyQuote.outputAmount();
+                newToRate = buyQuote.newRate();
+            }
+
+            if (!net.milkbowl.vault.util.MoneyMath.isValidPositive(targetVal)) {
+                return new ConversionResult(false, "Conversion amount is too small after tax/slippage.", 0, playerFromBal, 0);
+            }
+
+            EconomyResponse wRes;
+            if (from.equals("default")) {
+                wRes = econ.withdrawPlayer(player, amount);
+            } else {
+                wRes = ((MultiCurrencyEconomy) econ).withdrawCurrencyPlayer(player, from, amount);
+            }
+
+            if (!wRes.transactionSuccess()) {
+                return new ConversionResult(false, "Withdrawal failed: " + wRes.errorMessage, 0, playerFromBal, 0);
+            }
+
+            EconomyResponse dRes;
+            if (to.equals("default")) {
+                dRes = econ.depositPlayer(player, targetVal);
+            } else if (econ instanceof MultiCurrencyEconomy) {
+                dRes = ((MultiCurrencyEconomy) econ).depositCurrencyPlayer(player, to, targetVal);
+            } else {
+                if (from.equals("default")) {
+                    econ.depositPlayer(player, amount);
+                } else {
+                    ((MultiCurrencyEconomy) econ).depositCurrencyPlayer(player, from, amount);
                 }
+                return new ConversionResult(false, "Deposit failed: target currency unsupported.", 0, 0, 0);
+            }
 
-                if (!to.equals("default")) {
-                    double current = getRate(to);
-                    double increase = current * (targetVal * demandFactor / 100.0);
-                    double newRate = Math.min(current + increase, initialRates.getOrDefault(to, 1.0) * 20.0);
-                    saveRate(to, newRate);
+            if (!dRes.transactionSuccess()) {
+                if (from.equals("default")) {
+                    econ.depositPlayer(player, amount);
+                } else {
+                    ((MultiCurrencyEconomy) econ).depositCurrencyPlayer(player, from, amount);
+                }
+                return new ConversionResult(false, "Deposit failed: " + dRes.errorMessage, 0, playerFromBal, 0);
+            }
+
+            if (tax > 0 && econ.hasBankSupport()) {
+                String treasury = (cb != null ? cb.getTreasuryAccount()
+                        : plugin.getConfig().getString("central-bank.taxes.treasury-account", "public_treasury")).toLowerCase();
+                if (!econ.getBanks().contains(treasury)) {
+                    econ.createBank(treasury, (org.bukkit.OfflinePlayer) null);
+                }
+                econ.bankDeposit(treasury, tax);
+            }
+
+            if (enabled) {
+                if (!from.equals("default") && newFromRate != fromRate) {
+                    saveRate(from, newFromRate);
+                }
+                if (!to.equals("default") && newToRate != toRate) {
+                    saveRate(to, newToRate);
                 }
             }
+
+            double finalFromBal = from.equals("default") ? econ.getBalance(player)
+                    : ((MultiCurrencyEconomy) econ).getCurrencyBalance(player, from);
+            double finalToBal = to.equals("default") ? econ.getBalance(player)
+                    : ((MultiCurrencyEconomy) econ).getCurrencyBalance(player, to);
+
+            return new ConversionResult(true,
+                    "Successfully exchanged " + amount + " " + fromCurrency.toUpperCase() + " to "
+                            + String.format("%.4f", targetVal) + " " + toCurrency.toUpperCase(),
+                    targetVal, finalFromBal, finalToBal);
         }
-
-        double finalFromBal = from.equals("default") ? econ.getBalance(player)
-                : ((MultiCurrencyEconomy) econ).getCurrencyBalance(player, from);
-        double finalToBal = to.equals("default") ? econ.getBalance(player)
-                : ((MultiCurrencyEconomy) econ).getCurrencyBalance(player, to);
-
-        return new ConversionResult(true,
-                "Successfully exchanged " + amount + " " + fromCurrency.toUpperCase() + " to "
-                        + String.format("%.4f", targetVal) + " " + toCurrency.toUpperCase(),
-                targetVal, finalFromBal, finalToBal);
     }
 
     @Override
     public double getExchangeRate(String fromCurrency, String toCurrency) {
         if (fromCurrency == null || toCurrency == null) return 1.0;
-        String from = fromCurrency.toLowerCase();
-        String to = toCurrency.toLowerCase();
+        String from = fromCurrency.trim().toLowerCase();
+        String to = toCurrency.trim().toLowerCase();
         if (from.equals(to)) return 1.0;
-        double fromRate = rates.getOrDefault(from, 1.0);
-        double toRate = rates.getOrDefault(to, 1.0);
-        if (toRate == 0.0) return 1.0;
+        double fromRate = getRate(from);
+        double toRate = getRate(to);
+        if (toRate <= 0.0) return 1.0;
         return fromRate / toRate;
     }
 
     @Override
     public double convert(String fromCurrency, String toCurrency, double amount) {
+        if (!net.milkbowl.vault.util.MoneyMath.isValidNonNegative(amount)) {
+            return 0.0;
+        }
         return amount * getExchangeRate(fromCurrency, toCurrency);
     }
 
