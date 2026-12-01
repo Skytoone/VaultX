@@ -9,11 +9,15 @@ import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.util.Base64;
+import java.util.logging.Logger;
 
 public class RedisPayloadEncryptor {
 
     private static final int GCM_TAG_LENGTH = 128;
     private static final int IV_LENGTH = 12;
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+    private static final Logger LOGGER = Logger.getLogger("VaultX-Encryptor");
+
     private final SecretKey key;
     private final boolean enabled;
 
@@ -22,7 +26,11 @@ public class RedisPayloadEncryptor {
             this.key = null;
             this.enabled = false;
         } else {
-            this.key = deriveKey(passphrase);
+            SecretKey derived = deriveKey(passphrase);
+            if (derived == null) {
+                throw new IllegalStateException("Failed to derive AES-256 key for Redis payload encryption.");
+            }
+            this.key = derived;
             this.enabled = true;
         }
     }
@@ -37,7 +45,7 @@ public class RedisPayloadEncryptor {
         }
         try {
             byte[] iv = new byte[IV_LENGTH];
-            new SecureRandom().nextBytes(iv);
+            SECURE_RANDOM.nextBytes(iv);
 
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             GCMParameterSpec spec = new GCMParameterSpec(GCM_TAG_LENGTH, iv);
@@ -50,16 +58,28 @@ public class RedisPayloadEncryptor {
 
             return "ENC:" + Base64.getEncoder().encodeToString(combined);
         } catch (Exception e) {
-            return rawPayload;
+            // Never silently downgrade to plaintext when encryption is enabled
+            throw new IllegalStateException("Failed to encrypt Redis payload: " + e.getMessage(), e);
         }
     }
 
     public String decrypt(String encryptedPayload) {
-        if (!enabled || encryptedPayload == null || !encryptedPayload.startsWith("ENC:")) {
+        if (encryptedPayload == null) {
+            return null;
+        }
+        if (!enabled) {
             return encryptedPayload;
+        }
+        if (!encryptedPayload.startsWith("ENC:")) {
+            LOGGER.warning("[VaultX Security] Rejected unencrypted Redis payload while AES encryption is enabled.");
+            return null;
         }
         try {
             byte[] combined = Base64.getDecoder().decode(encryptedPayload.substring(4));
+            if (combined.length <= IV_LENGTH) {
+                LOGGER.warning("[VaultX Security] Rejected malformed encrypted Redis payload.");
+                return null;
+            }
             byte[] iv = new byte[IV_LENGTH];
             byte[] cipherText = new byte[combined.length - IV_LENGTH];
 
@@ -73,7 +93,8 @@ public class RedisPayloadEncryptor {
             byte[] plainText = cipher.doFinal(cipherText);
             return new String(plainText, StandardCharsets.UTF_8);
         } catch (Exception e) {
-            return encryptedPayload;
+            LOGGER.warning("[VaultX Security] Failed to decrypt/authenticate Redis payload (wrong key or tampered message): " + e.getMessage());
+            return null;
         }
     }
 
@@ -85,6 +106,7 @@ public class RedisPayloadEncryptor {
             byte[] keyBytes = skf.generateSecret(spec).getEncoded();
             return new SecretKeySpec(keyBytes, "AES");
         } catch (Exception e) {
+            LOGGER.severe("[VaultX Security] Key derivation error: " + e.getMessage());
             return null;
         }
     }

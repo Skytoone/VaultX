@@ -18,6 +18,8 @@ public class VaultPlaceholderExpansion extends PlaceholderExpansion implements L
     private java.util.Set<String> cachedCurrencies;
     private long lastCurrenciesFetch;
     private final java.util.Map<String, java.util.List<net.milkbowl.vault.redis.VaultRedisManager.LeaderboardEntry>> cachedLeaderboards = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.Map<String, Long> leaderboardLastRefresh = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.Set<String> leaderboardRefreshing = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     public VaultPlaceholderExpansion(Plugin plugin) {
         this.plugin = plugin;
@@ -75,6 +77,69 @@ public class VaultPlaceholderExpansion extends PlaceholderExpansion implements L
         String cleanParams = params;
         if (cleanParams.toLowerCase().startsWith("eco_")) {
             cleanParams = cleanParams.substring(4);
+        }
+
+        if (cleanParams.equalsIgnoreCase("version")) {
+            return getVersion();
+        }
+
+        // %vaultx_symbol_<currency>%
+        if (cleanParams.toLowerCase().startsWith("symbol_")) {
+            String currency = cleanParams.substring(7);
+            net.milkbowl.vault.economy.OptimizedEconomy primary = net.milkbowl.vault.Vault.getPrimaryEconomy();
+            if (primary != null && primary.getCurrencyService() != null) {
+                return primary.getCurrencyService().getCurrencySymbol(currency);
+            }
+            return "$";
+        }
+
+        // %vaultx_multiplier_<currency>%
+        if (cleanParams.toLowerCase().startsWith("multiplier_")) {
+            String currency = cleanParams.substring(11);
+            net.milkbowl.vault.economy.OptimizedEconomy primary = net.milkbowl.vault.Vault.getPrimaryEconomy();
+            if (primary != null && primary.getBoosterService() != null) {
+                return String.format(java.util.Locale.US, "%.2f", primary.getBoosterService().getGlobalMultiplier(currency));
+            }
+            return "1.00";
+        }
+
+        // %vaultx_dirty_money% / %vaultx_dirty_balance%
+        if (cleanParams.equalsIgnoreCase("dirty_money") || cleanParams.equalsIgnoreCase("dirty_balance")) {
+            if (player == null) return "0.00";
+            if (net.milkbowl.vault.Vault.getBlackMarketAPI() != null) {
+                return String.format(java.util.Locale.US, "%.2f", net.milkbowl.vault.Vault.getBlackMarketAPI().getDirtyBalance(player));
+            }
+            return "0.00";
+        }
+
+        // %vaultx_stock_price_<commodity>%
+        if (cleanParams.toLowerCase().startsWith("stock_price_")) {
+            String commodity = cleanParams.substring(12);
+            if (net.milkbowl.vault.Vault.getStockAPI() != null) {
+                return String.format(java.util.Locale.US, "%.2f", net.milkbowl.vault.Vault.getStockAPI().getCommodityPrice(commodity));
+            }
+            return "0.00";
+        }
+
+        // %vaultx_credit_score%
+        if (cleanParams.equalsIgnoreCase("credit_score")) {
+            if (player == null) return "650";
+            double bal = econ.getBalance(player);
+            int score = Math.min(850, Math.max(300, 650 + (int) Math.min(200, bal / 1000.0)));
+            return String.valueOf(score);
+        }
+
+        // %vaultx_crypto_balance_<crypto>%
+        if (cleanParams.toLowerCase().startsWith("crypto_balance_")) {
+            if (player == null) return "0.0000";
+            String cryptoName = cleanParams.substring(15);
+            if (net.milkbowl.vault.Vault.getCryptoManager() != null) {
+                var wallet = net.milkbowl.vault.Vault.getCryptoManager().getWalletAsync(player, cryptoName, null).getNow(null);
+                if (wallet != null) {
+                    return String.format(java.util.Locale.US, "%.4f", wallet.balance());
+                }
+            }
+            return "0.0000";
         }
 
         // format: top_name_<position>_<currency>
@@ -215,6 +280,26 @@ public class VaultPlaceholderExpansion extends PlaceholderExpansion implements L
         }
         if (leaderboard == null || leaderboard.isEmpty()) {
             leaderboard = cachedLeaderboards.get(currency);
+            long now = System.currentTimeMillis();
+            long last = leaderboardLastRefresh.getOrDefault(currency, 0L);
+            if ((leaderboard == null || (now - last) > 15000L) && leaderboardRefreshing.add(currency)) {
+                final String targetCurrency = currency;
+                final int fetchLimit = Math.max(position, 10);
+                net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
+                    try {
+                        var fm = net.milkbowl.vault.Vault.getFailoverManager();
+                        if (fm != null) {
+                            var localTop = fm.getLocalLeaderboard(targetCurrency, fetchLimit);
+                            if (localTop != null) {
+                                cachedLeaderboards.put(targetCurrency, localTop);
+                            }
+                        }
+                        leaderboardLastRefresh.put(targetCurrency, System.currentTimeMillis());
+                    } finally {
+                        leaderboardRefreshing.remove(targetCurrency);
+                    }
+                });
+            }
         }
 
         if (leaderboard == null || position < 1 || position > leaderboard.size()) {

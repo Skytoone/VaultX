@@ -197,10 +197,16 @@ public class TransactionFirewall implements VaultFirewallAPI {
         if (player == null) return;
         unfreezePlayerLocal(player.getUniqueId());
 
-        net.milkbowl.vault.redis.VaultRedisManager redis = net.milkbowl.vault.redis.VaultRedisManager.getInstance();
-        if (redis != null) {
-            redis.unfreezePlayerInRedis(player.getUniqueId());
-        }
+        net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
+            net.milkbowl.vault.redis.VaultRedisManager redis = net.milkbowl.vault.redis.VaultRedisManager.getInstance();
+            if (redis != null) {
+                redis.unfreezePlayerInRedis(player.getUniqueId());
+            }
+            net.milkbowl.vault.redis.VaultPostgresManager postgres = net.milkbowl.vault.redis.VaultPostgresManager.getInstance();
+            if (postgres != null) {
+                postgres.unfreezePlayer(player.getUniqueId());
+            }
+        });
     }
 
     public void unfreezePlayerLocal(UUID uuid) {

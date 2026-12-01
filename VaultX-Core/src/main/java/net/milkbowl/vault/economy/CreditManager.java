@@ -142,8 +142,7 @@ public class CreditManager implements VaultCreditAPI {
     @Override
     public CompletableFuture<Integer> updateCreditScoreAsync(OfflinePlayer player) {
         return updateCreditScoreAsync(player, p -> {
-            var registry = net.milkbowl.vault.Vault.getServiceRegistry();
-            var econ = (registry != null && !registry.getWrappedEconomies().isEmpty()) ? registry.getWrappedEconomies().get(0) : null;
+            var econ = net.milkbowl.vault.Vault.getPrimaryEconomy();
             return econ != null ? econ.getBalance(p) : 0.0;
         }, null);
     }

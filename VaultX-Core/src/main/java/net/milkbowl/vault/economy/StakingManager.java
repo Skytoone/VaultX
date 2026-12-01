@@ -44,11 +44,17 @@ public class StakingManager implements VaultStakingAPI {
             AuctionManager.TriFunction<OfflinePlayer, String, Double, EconomyResponse> withdrawFunc,
             ExecutorService executor) {
         CompletableFuture<EconomyResponse> future = new CompletableFuture<>();
-        if (player == null || amount <= 0 || durationDays <= 0 || withdrawFunc == null) {
-            future.complete(new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Invalid staking parameters"));
+        int maxDurationDays = plugin != null ? plugin.getConfig().getInt("staking.max-duration-days", 365) : 365;
+        if (maxDurationDays <= 0 || maxDurationDays > 36500) {
+            maxDurationDays = 365;
+        }
+        if (player == null || !net.milkbowl.vault.util.MoneyMath.isValidPositive(amount)
+                || durationDays <= 0 || durationDays > maxDurationDays || withdrawFunc == null) {
+            future.complete(new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE,
+                    "Invalid staking parameters (duration must be between 1 and " + maxDurationDays + " days)"));
             return future;
         }
-        String curr = currency == null ? "default" : currency;
+        String curr = (currency == null || currency.trim().isEmpty()) ? "default" : currency.trim().toLowerCase();
 
         Runnable action = () -> {
             try {
@@ -60,10 +66,12 @@ public class StakingManager implements VaultStakingAPI {
 
                 String stakeId = "stake_" + UUID.randomUUID().toString().substring(0, 8);
                 long now = System.currentTimeMillis();
-                long lockMs = durationDays * 86400000L;
+                long lockMs = Math.multiplyExact((long) durationDays, 86_400_000L);
                 double baseRate = plugin != null ? plugin.getConfig().getDouble("staking.base-rate", 0.05) : 0.05;
-                double periodFactor = plugin != null ? plugin.getConfig().getDouble("staking.period-factor", 30.0) : 30.0;
-                double rate = baseRate * (durationDays / periodFactor + 1.0);
+                double periodFactor = Math.max(1.0, plugin != null ? plugin.getConfig().getDouble("staking.period-factor", 30.0) : 30.0);
+                double maxRate = plugin != null ? plugin.getConfig().getDouble("staking.max-interest-rate", 5.0) : 5.0;
+                double rawRate = Math.max(0.0, baseRate * (durationDays / periodFactor + 1.0));
+                double rate = maxRate > 0.0 ? Math.min(rawRate, maxRate) : rawRate;
 
                 VaultStakingAPI.StakeDeposit deposit = new VaultStakingAPI.StakeDeposit(
                         stakeId, player.getUniqueId(), curr, amount, rate, now, lockMs, false, false
@@ -127,7 +135,7 @@ public class StakingManager implements VaultStakingAPI {
 
             Runnable action = () -> {
                 try {
-                    double totalPayout = deposit.principal() * (1.0 + deposit.interestRate());
+                    double totalPayout = net.milkbowl.vault.util.MoneyMath.multiply(deposit.principal(), 1.0 + deposit.interestRate());
                     EconomyResponse res = depositFunc.apply(player, deposit.currency(), totalPayout);
                     if (res.transactionSuccess()) {
                         VaultStakingAPI.StakeDeposit updated = new VaultStakingAPI.StakeDeposit(
@@ -184,8 +192,7 @@ public class StakingManager implements VaultStakingAPI {
     }
 
     private MultiCurrencyEconomy getPrimaryEconomy() {
-        var registry = net.milkbowl.vault.Vault.getServiceRegistry();
-        return (registry != null && !registry.getWrappedEconomies().isEmpty()) ? registry.getWrappedEconomies().get(0) : null;
+        return net.milkbowl.vault.Vault.getPrimaryEconomy();
     }
 
     @Override

@@ -88,123 +88,28 @@ public class PhysicalEconomyListener implements Listener {
         if (action == Action.RIGHT_CLICK_AIR || action == Action.RIGHT_CLICK_BLOCK) {
             ItemStack item = event.getItem();
             if (item != null && item.getType() == Material.PAPER) {
-                ItemMeta meta = item.getItemMeta();
-                if (meta != null && meta.hasDisplayName() && 
-                        (meta.getDisplayName().equals("§6§lEconomic Check") || meta.getDisplayName().equals("§6§lChèque Économique"))) {
-                    List<String> lore = meta.getLore();
-                    if (lore != null) {
-                        String checkId = null;
-                        for (String line : lore) {
-                            String stripped = ChatColor.stripColor(line);
-                            if (stripped.startsWith("ID: ")) {
-                                checkId = stripped.substring(4).trim();
-                                break;
-                            }
-                        }
+                String checkId = net.milkbowl.vault.economy.service.BankCheckService.extractCheckId(plugin, item);
+                if (checkId != null && !checkId.isEmpty()) {
+                    event.setCancelled(true);
 
-                        if (checkId == null || checkId.isEmpty()) {
-                            return;
-                        }
+                    if (!CLAIMING_CHECKS.add(checkId)) {
+                        player.sendMessage(Vault.getMessage("checks.already-processing", "§cThis check is already being processed."));
+                        return;
+                    }
 
-                        event.setCancelled(true);
+                    final String finalCheckId = checkId;
+                    final ItemStack itemToRestore = item.clone();
+                    itemToRestore.setAmount(1);
 
-                        if (!CLAIMING_CHECKS.add(checkId)) {
-                            player.sendMessage(Vault.getMessage("checks.already-processing", "§cThis check is already being processed."));
-                            return;
-                        }
+                    // Consume 1 item from hand immediately
+                    removeOneHandItem(player, handName, item);
 
-                        final String finalCheckId = checkId;
-                        final ItemStack itemToRestore = item.clone();
-                        itemToRestore.setAmount(1);
-
-                        // Consume 1 item from hand immediately
-                        removeOneHandItem(player, handName, item);
-
-                        // Run DB queries asynchronously, but execute the deposit on the main thread
-                        net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
-                            try {
-                                LocalFailoverManager fm = Vault.getFailoverManager();
-                                Economy econ = getEconomy();
-                                if (fm == null || econ == null) {
-                                    net.milkbowl.vault.util.FoliaScheduler.runEntitySync(plugin, player, () -> {
-                                        CLAIMING_CHECKS.remove(finalCheckId);
-                                        restoreCheckItem(player, itemToRestore);
-                                        if (player.isOnline()) {
-                                            player.sendMessage(Vault.getMessage("commands.check.database-error", "§cDatabase communication error."));
-                                        }
-                                    });
-                                    return;
-                                }
-
-                                LocalCheckRecord check = fm.getCheck(finalCheckId);
-
-                                int expDays = plugin.getConfig().getInt("checks.expiration-days", 30);
-                                boolean isExpired = expDays > 0 && check != null && check.createdAt > 0 && (System.currentTimeMillis() > (check.createdAt + expDays * 86400000L));
-
-                                if (check == null || !check.status.equalsIgnoreCase("ACTIVE") || isExpired) {
-                                    net.milkbowl.vault.util.FoliaScheduler.runEntitySync(plugin, player, () -> {
-                                        CLAIMING_CHECKS.remove(finalCheckId);
-                                        restoreCheckItem(player, itemToRestore);
-                                        if (player.isOnline()) {
-                                            player.sendMessage(Vault.getMessage("checks.invalid-or-claimed", "§cThis check is no longer valid or has already been claimed."));
-                                            VaultXVisuals.playFailureSound(player);
-                                        }
-                                    });
-                                    return;
-                                }
-
-                                // Update check status in database first to prevent race conditions
-                                fm.updateCheckStatus(finalCheckId, "CLAIMED");
-
-                                // Perform deposit on the player entity thread
-                                net.milkbowl.vault.util.FoliaScheduler.runEntitySync(plugin, player, () -> {
-                                    EconomyResponse depRes;
-                                    if (check.currency.equalsIgnoreCase("default")) {
-                                        depRes = econ.depositPlayer(player, check.amount);
-                                    } else if (econ instanceof MultiCurrencyEconomy) {
-                                        depRes = ((MultiCurrencyEconomy) econ).depositCurrencyPlayer(player, check.currency, check.amount);
-                                    } else {
-                                        depRes = new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Currency not supported");
-                                    }
-
-                                    if (depRes.transactionSuccess()) {
-                                        final double finalAmount = check.amount;
-                                        final String finalCurrency = check.currency;
-                                        // Save transaction log asynchronously since it is a fast DB update
-                                        net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
-                                            UUID creatorUuid = check.creatorUuid;
-                                            String creatorName = net.milkbowl.vault.util.UUIDCache.getName(creatorUuid);
-                                            if (creatorName == null) creatorName = "Unknown";
-
-                                            fm.savePlayerTransaction(player.getUniqueId(), "DEPOSIT_CHECK", finalCurrency, finalAmount, creatorName);
-                                            fm.savePlayerTransaction(creatorUuid, "CLAIMED_CHECK", finalCurrency, finalAmount, player.getName());
-                                        });
-
-                                        CLAIMING_CHECKS.remove(finalCheckId);
-                                        if (player.isOnline()) {
-                                            String formatted = econ.format(finalAmount) + (finalCurrency.equalsIgnoreCase("default") ? "" : " (" + finalCurrency.toUpperCase() + ")");
-                                            player.sendMessage(Vault.getMessage("checks.claim-success", "§a§l✔ §aYou claimed a check of §e%amount%§a!")
-                                                    .replace("%amount%", formatted));
-                                            VaultXVisuals.sendTransactionNotification(player, finalCurrency, finalAmount, true);
-                                        }
-                                    } else {
-                                        // Revert check status if deposit failed
-                                        final String errMsg = depRes.errorMessage;
-                                        net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
-                                            fm.updateCheckStatus(finalCheckId, "ACTIVE");
-                                            net.milkbowl.vault.util.FoliaScheduler.runEntitySync(plugin, player, () -> {
-                                                CLAIMING_CHECKS.remove(finalCheckId);
-                                                restoreCheckItem(player, itemToRestore);
-                                                if (player.isOnline()) {
-                                                    player.sendMessage(Vault.getMessage("commands.check.deposit-failed", "§cDeposit failed: %error%")
-                                                            .replace("%error%", errMsg));
-                                                    VaultXVisuals.playFailureSound(player);
-                                                }
-                                            });
-                                        });
-                                    }
-                                });
-                            } catch (Exception e) {
+                    // Run DB queries asynchronously, but execute the deposit on the entity thread
+                    net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
+                        try {
+                            LocalFailoverManager fm = Vault.getFailoverManager();
+                            Economy econ = getEconomy();
+                            if (fm == null || econ == null) {
                                 net.milkbowl.vault.util.FoliaScheduler.runEntitySync(plugin, player, () -> {
                                     CLAIMING_CHECKS.remove(finalCheckId);
                                     restoreCheckItem(player, itemToRestore);
@@ -212,9 +117,98 @@ public class PhysicalEconomyListener implements Listener {
                                         player.sendMessage(Vault.getMessage("commands.check.database-error", "§cDatabase communication error."));
                                     }
                                 });
+                                return;
                             }
-                        });
-                    }
+
+                            LocalCheckRecord check = fm.getCheck(finalCheckId);
+
+                            int expDays = plugin.getConfig().getInt("checks.expiration-days", 30);
+                            boolean isExpired = expDays > 0 && check != null && check.createdAt > 0 && (System.currentTimeMillis() > (check.createdAt + expDays * 86400000L));
+
+                            if (check == null || !check.status.equalsIgnoreCase("ACTIVE") || isExpired) {
+                                if (isExpired) {
+                                    fm.updateCheckStatus(finalCheckId, "EXPIRED");
+                                }
+                                net.milkbowl.vault.util.FoliaScheduler.runEntitySync(plugin, player, () -> {
+                                    CLAIMING_CHECKS.remove(finalCheckId);
+                                    restoreCheckItem(player, itemToRestore);
+                                    if (player.isOnline()) {
+                                        player.sendMessage(Vault.getMessage("checks.invalid-or-claimed", "§cThis check is no longer valid or has already been claimed."));
+                                        VaultXVisuals.playFailureSound(player);
+                                    }
+                                });
+                                return;
+                            }
+
+                            // Atomically claim check in database first to prevent cross-server race conditions
+                            if (!fm.claimCheckAtomic(finalCheckId)) {
+                                net.milkbowl.vault.util.FoliaScheduler.runEntitySync(plugin, player, () -> {
+                                    CLAIMING_CHECKS.remove(finalCheckId);
+                                    if (player.isOnline()) {
+                                        player.sendMessage(Vault.getMessage("checks.invalid-or-claimed", "§cThis check is no longer valid or has already been claimed."));
+                                        VaultXVisuals.playFailureSound(player);
+                                    }
+                                });
+                                return;
+                            }
+
+                            // Perform deposit on the player entity thread
+                            net.milkbowl.vault.util.FoliaScheduler.runEntitySync(plugin, player, () -> {
+                                EconomyResponse depRes;
+                                if (check.currency.equalsIgnoreCase("default")) {
+                                    depRes = econ.depositPlayer(player, check.amount);
+                                } else if (econ instanceof MultiCurrencyEconomy) {
+                                    depRes = ((MultiCurrencyEconomy) econ).depositCurrencyPlayer(player, check.currency, check.amount);
+                                } else {
+                                    depRes = new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Currency not supported");
+                                }
+
+                                if (depRes.transactionSuccess()) {
+                                    final double finalAmount = check.amount;
+                                    final String finalCurrency = check.currency;
+                                    net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
+                                        UUID creatorUuid = check.creatorUuid;
+                                        String creatorName = net.milkbowl.vault.util.UUIDCache.getName(creatorUuid);
+                                        if (creatorName == null) creatorName = "Unknown";
+
+                                        fm.savePlayerTransaction(player.getUniqueId(), "DEPOSIT_CHECK", finalCurrency, finalAmount, creatorName);
+                                        fm.savePlayerTransaction(creatorUuid, "CLAIMED_CHECK", finalCurrency, finalAmount, player.getName());
+                                    });
+
+                                    CLAIMING_CHECKS.remove(finalCheckId);
+                                    if (player.isOnline()) {
+                                        String formatted = econ.format(finalAmount) + (finalCurrency.equalsIgnoreCase("default") ? "" : " (" + finalCurrency.toUpperCase() + ")");
+                                        player.sendMessage(Vault.getMessage("checks.claim-success", "§a§l✔ §aYou claimed a check of §e%amount%§a!")
+                                                .replace("%amount%", formatted));
+                                        VaultXVisuals.sendTransactionNotification(player, finalCurrency, finalAmount, true);
+                                    }
+                                } else {
+                                    // Revert check status if deposit failed
+                                    final String errMsg = depRes.errorMessage;
+                                    net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
+                                        fm.updateCheckStatus(finalCheckId, "ACTIVE");
+                                        net.milkbowl.vault.util.FoliaScheduler.runEntitySync(plugin, player, () -> {
+                                            CLAIMING_CHECKS.remove(finalCheckId);
+                                            restoreCheckItem(player, itemToRestore);
+                                            if (player.isOnline()) {
+                                                player.sendMessage(Vault.getMessage("commands.check.deposit-failed", "§cDeposit failed: %error%")
+                                                        .replace("%error%", errMsg));
+                                                VaultXVisuals.playFailureSound(player);
+                                            }
+                                        });
+                                    });
+                                }
+                            });
+                        } catch (Exception e) {
+                            net.milkbowl.vault.util.FoliaScheduler.runEntitySync(plugin, player, () -> {
+                                CLAIMING_CHECKS.remove(finalCheckId);
+                                restoreCheckItem(player, itemToRestore);
+                                if (player.isOnline()) {
+                                    player.sendMessage(Vault.getMessage("commands.check.database-error", "§cDatabase communication error."));
+                                }
+                            });
+                        }
+                    });
                 }
             }
         }
@@ -232,11 +226,11 @@ public class PhysicalEconomyListener implements Listener {
                 return;
             }
 
-            // Nicely format the sign lines
-            event.setLine(0, "§6§l[VaultX ATM]");
-            event.setLine(1, "§7Right-click");
-            event.setLine(2, "§7to open");
-            event.setLine(3, "§7the menu");
+            // Nicely format the sign lines from language config
+            event.setLine(0, Vault.getMessage("atm.sign-line-0", "&6&l[VaultX ATM]"));
+            event.setLine(1, Vault.getMessage("atm.sign-line-1", "&7Right-click"));
+            event.setLine(2, Vault.getMessage("atm.sign-line-2", "&7to open"));
+            event.setLine(3, Vault.getMessage("atm.sign-line-3", "&7the menu"));
             player.sendMessage(Vault.getMessage("atm.created", "§a§l✔ §aAutomatic Teller Machine (ATM) successfully created."));
         }
     }
@@ -321,17 +315,6 @@ public class PhysicalEconomyListener implements Listener {
         }
 
         player.setItemInHand(targetItem);
-    }
-
-    @EventHandler
-    public void onPlayerQuit(org.bukkit.event.player.PlayerQuitEvent event) {
-        UUID uuid = event.getPlayer().getUniqueId();
-        for (net.milkbowl.vault.economy.OptimizedEconomy econ : Vault.getWrappedEconomies()) {
-            econ.purgePlayerCache(uuid);
-        }
-        if (Vault.getFirewall() != null) {
-            Vault.getFirewall().purgePlayer(uuid);
-        }
     }
 }
 

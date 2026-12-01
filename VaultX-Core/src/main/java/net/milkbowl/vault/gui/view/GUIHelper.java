@@ -31,6 +31,7 @@ public class GUIHelper {
     public static final Material BARRIER = getMaterial("BARRIER", "REDSTONE");
     public static final Material GOLD_BLOCK = getMaterial("GOLD_BLOCK");
     public static final Material REDSTONE = getMaterial("REDSTONE");
+    public static final Material ARROW = getMaterial("ARROW");
 
     public static Material getMaterial(String... names) {
         for (String name : names) {
@@ -73,10 +74,10 @@ public class GUIHelper {
         if (guiCfg != null) {
             String title = guiCfg.getString(configPath + ".title");
             if (title != null) {
-                return ChatColor.translateAlternateColorCodes('&', title);
+                return net.milkbowl.vault.util.TextFormatter.format(title);
             }
         }
-        return defaultTitle;
+        return net.milkbowl.vault.util.TextFormatter.format(defaultTitle);
     }
 
     public static int getSlot(String configPath, int defaultSlot) {
@@ -104,13 +105,13 @@ public class GUIHelper {
             data = (short) guiCfg.getInt(configPath + ".data", defaultData);
             String nameFromConfig = guiCfg.getString(configPath + ".name");
             if (nameFromConfig != null) {
-                name = ChatColor.translateAlternateColorCodes('&', nameFromConfig);
+                name = net.milkbowl.vault.util.TextFormatter.format(nameFromConfig);
             }
             List<String> loreList = guiCfg.getStringList(configPath + ".lore");
             if (loreList != null && guiCfg.contains(configPath + ".lore")) {
                 lore = new String[loreList.size()];
                 for (int i = 0; i < loreList.size(); i++) {
-                    lore[i] = ChatColor.translateAlternateColorCodes('&', loreList.get(i));
+                    lore[i] = net.milkbowl.vault.util.TextFormatter.format(loreList.get(i));
                 }
             }
         }

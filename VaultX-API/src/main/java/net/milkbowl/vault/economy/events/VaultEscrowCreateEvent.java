@@ -21,12 +21,20 @@ public class VaultEscrowCreateEvent extends Event implements Cancellable {
     private long timeoutSec;
 
     public VaultEscrowCreateEvent(Player sender, OfflinePlayer receiver, double amount, String currency, long timeoutSec) {
-        super(true); // Is Asynchronous
+        super(isAsyncCurrentThread());
         this.sender = sender;
         this.receiver = receiver;
         this.amount = amount;
         this.currency = currency != null ? currency : "default";
         this.timeoutSec = timeoutSec;
+    }
+
+    private static boolean isAsyncCurrentThread() {
+        try {
+            return !org.bukkit.Bukkit.isPrimaryThread();
+        } catch (Throwable ignored) {
+            return true;
+        }
     }
 
     public Player getSender() {

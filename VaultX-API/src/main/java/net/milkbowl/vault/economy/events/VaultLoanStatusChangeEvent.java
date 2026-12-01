@@ -25,12 +25,20 @@ public class VaultLoanStatusChangeEvent extends Event {
     }
 
     public VaultLoanStatusChangeEvent(OfflinePlayer player, String loanId, double amount, String currency, LoanStatus status) {
-        super(true); // Asynchronous
+        super(isAsyncCurrentThread());
         this.player = player;
         this.loanId = loanId;
         this.amount = amount;
         this.currency = currency;
         this.status = status;
+    }
+
+    private static boolean isAsyncCurrentThread() {
+        try {
+            return !org.bukkit.Bukkit.isPrimaryThread();
+        } catch (Throwable ignored) {
+            return true;
+        }
     }
 
     public OfflinePlayer getPlayer() {

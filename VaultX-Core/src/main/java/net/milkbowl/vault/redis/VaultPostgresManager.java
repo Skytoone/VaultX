@@ -37,25 +37,36 @@ public class VaultPostgresManager {
     public VaultPostgresManager(Plugin plugin, String host, int port, String database, String username, String password, String serverId, String channel, String properties) {
         this.plugin = plugin;
         this.serverId = serverId;
-        this.channel = (channel == null || channel.isEmpty()) ? "vaultx_sync" : channel;
+        String candidateChannel = (channel == null || channel.isEmpty()) ? "vaultx_sync" : channel.trim();
+        if (!candidateChannel.matches("^[a-zA-Z_][a-zA-Z0-9_]*$")) {
+            plugin.getLogger().warning("[VaultPostgres] Invalid LISTEN/NOTIFY channel name '" + candidateChannel + "'. Falling back to 'vaultx_sync'.");
+            candidateChannel = "vaultx_sync";
+        }
+        this.channel = candidateChannel;
         this.dbUser = username;
         this.dbPass = password;
         this.failoverManager = net.milkbowl.vault.Vault.getFailoverManager();
         this.executor = Executors.newSingleThreadExecutor();
 
-        String props = (properties != null && !properties.isEmpty()) ? "?" + properties : "";
+        String props = (properties != null && !properties.isEmpty()) ? (properties.startsWith("?") ? properties : "?" + properties) : "";
         this.jdbcUrl = "jdbc:postgresql://" + host + ":" + port + "/" + database + props;
-
-        try {
-            Class.forName("org.postgresql.Driver");
-        } catch (ClassNotFoundException e) {
-            plugin.getLogger().warning("[VaultPostgres] PostgreSQL Driver org.postgresql.Driver not found: " + e.getMessage());
-        }
 
         instance = this;
         startListener();
 
         plugin.getLogger().info("[VaultPostgres] PostgreSQL LISTEN/NOTIFY synchronization enabled on channel '" + this.channel + "' for server: " + serverId);
+    }
+
+    private Connection openDirectConnection() throws SQLException {
+        // Instantiate shaded driver directly to avoid DriverManager classloader conflicts with other plugins
+        java.util.Properties connProps = new java.util.Properties();
+        if (dbUser != null) connProps.setProperty("user", dbUser);
+        if (dbPass != null) connProps.setProperty("password", dbPass);
+        Connection conn = new org.postgresql.Driver().connect(jdbcUrl, connProps);
+        if (conn == null) {
+            return DriverManager.getConnection(jdbcUrl, dbUser, dbPass);
+        }
+        return conn;
     }
 
     public static VaultPostgresManager getInstance() {
@@ -71,7 +82,7 @@ public class VaultPostgresManager {
             while (running) {
                 try {
                     if (listenerConnection == null || listenerConnection.isClosed()) {
-                        listenerConnection = DriverManager.getConnection(jdbcUrl, dbUser, dbPass);
+                        listenerConnection = openDirectConnection();
                         try (Statement stmt = listenerConnection.createStatement()) {
                             stmt.execute("LISTEN " + channel);
                         }
@@ -112,28 +123,31 @@ public class VaultPostgresManager {
     }
 
     private void handleSyncMessage(String message) {
-        String[] parts = message.split(":");
-        if (parts.length >= 4) {
+        String[] parts = message.split(":", 4);
+        if (parts.length >= 3) {
             String originServer = parts[0];
             if (originServer.equals(this.serverId)) {
                 return; // Ignore messages published by self
             }
 
-            if ("BANK_MEMBER_UPDATE".equals(parts[1]) && parts.length >= 5) {
-                try {
-                    String bankName = parts[2];
-                    UUID uuid = UUID.fromString(parts[3]);
-                    String role = parts[4];
-                    if ("REMOVE".equals(role)) {
-                        if (failoverManager != null) failoverManager.removeBankMember(bankName, uuid);
-                    } else {
-                        if (failoverManager != null) failoverManager.addBankMember(bankName, uuid, role);
-                    }
-                } catch (Exception ignored) {}
+            if ("BANK_MEMBER_UPDATE".equals(parts[1])) {
+                String[] memberParts = message.split(":");
+                if (memberParts.length >= 5) {
+                    try {
+                        String bankName = memberParts[2];
+                        UUID uuid = UUID.fromString(memberParts[3]);
+                        String role = memberParts[4];
+                        if ("REMOVE".equals(role)) {
+                            if (failoverManager != null) failoverManager.removeBankMember(bankName, uuid);
+                        } else {
+                            if (failoverManager != null) failoverManager.addBankMember(bankName, uuid, role);
+                        }
+                    } catch (Exception ignored) {}
+                }
                 return;
             }
 
-            if ("BANK".equals(parts[1])) {
+            if ("BANK".equals(parts[1]) && parts.length >= 4) {
                 try {
                     String bankName = parts[2];
                     double balance = Double.parseDouble(parts[3]);
@@ -172,17 +186,19 @@ public class VaultPostgresManager {
             }
 
             // Player balance update: serverId:uuid:currency:balance
-            try {
-                UUID uuid = UUID.fromString(parts[1]);
-                String currency = parts[2];
-                double balance = Double.parseDouble(parts[3]);
+            if (parts.length >= 4) {
+                try {
+                    UUID uuid = UUID.fromString(parts[1]);
+                    String currency = parts[2];
+                    double balance = Double.parseDouble(parts[3]);
 
-                org.bukkit.plugin.RegisteredServiceProvider<net.milkbowl.vault.economy.Economy> rsp = Bukkit
-                        .getServicesManager().getRegistration(net.milkbowl.vault.economy.Economy.class);
-                if (rsp != null && rsp.getProvider() instanceof OptimizedEconomy) {
-                    ((OptimizedEconomy) rsp.getProvider()).updateCacheFromRedis(uuid, currency, balance);
-                }
-            } catch (Exception ignored) {}
+                    org.bukkit.plugin.RegisteredServiceProvider<net.milkbowl.vault.economy.Economy> rsp = Bukkit
+                            .getServicesManager().getRegistration(net.milkbowl.vault.economy.Economy.class);
+                    if (rsp != null && rsp.getProvider() instanceof OptimizedEconomy) {
+                        ((OptimizedEconomy) rsp.getProvider()).updateCacheFromRedis(uuid, currency, balance);
+                    }
+                } catch (Exception ignored) {}
+            }
         }
     }
 
@@ -194,7 +210,7 @@ public class VaultPostgresManager {
                 if (failoverManager != null && failoverManager.getDbManager() != null && failoverManager.getDbManager().isPostgreSQL()) {
                     conn = failoverManager.getDbManager().acquireConnection();
                 } else {
-                    conn = DriverManager.getConnection(jdbcUrl, dbUser, dbPass);
+                    conn = openDirectConnection();
                 }
                 try (Connection connection = conn;
                      PreparedStatement stmt = connection.prepareStatement("SELECT pg_notify(?, ?)")) {

@@ -1,4 +1,4 @@
-name: VaultX
+name: Vault
 version: ${project.version}
 description: ${project.description}
 authors: [SkyNex]
@@ -8,7 +8,7 @@ load: STARTUP
 api-version: "1.13"
 softdepend: [PlaceholderAPI, LuckPerms]
 folia-supported: true
-provides: [Vault]
+provides: [VaultX]
 
 commands:
   vault-info:

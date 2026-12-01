@@ -122,16 +122,17 @@ public class CheckSubCommand implements SubCommand {
         ItemStack item = new ItemStack(Material.PAPER, 1);
         ItemMeta meta = item.getItemMeta();
         if (meta != null) {
-            meta.setDisplayName("§6§lEconomic Check");
+            meta.setDisplayName(Vault.getMessage("checks.item-title", "&6&lEconomic Check"));
             List<String> lore = new ArrayList<>();
             String displayVal = currency.equalsIgnoreCase("default")
                     ? (econ != null ? econ.format(amount) : String.valueOf(amount))
                     : String.format("%.2f %s", amount, parent.getCurrencyDisplayName(currency));
-            lore.add("§7Value: §e" + displayVal);
-            lore.add("§7Signed by: §f" + player.getName());
-            lore.add("§7Réseau : §d§lVaultX Verified Check");
+            lore.add(Vault.getMessage("checks.item-lore-value", "&7Value: &e%amount%").replace("%amount%", displayVal));
+            lore.add(Vault.getMessage("checks.item-lore-signer", "&7Signed by: &f%signer%").replace("%signer%", player.getName()));
+            lore.add(Vault.getMessage("checks.item-lore-network", "&7Network: &d&lVaultX Verified Check"));
             lore.add("§8ID: " + checkId);
             meta.setLore(lore);
+            net.milkbowl.vault.economy.service.BankCheckService.writeCheckIdToPdc(parent.getPlugin(), meta, checkId);
             item.setItemMeta(meta);
         }
 

@@ -17,6 +17,7 @@ public class CryptoManager implements VaultCryptoAPI {
 
     private final Plugin plugin;
     private final Map<UUID, Map<String, Double>> cryptoWallets = new ConcurrentHashMap<>();
+    private final Map<UUID, Long> lastMineTimestamps = new ConcurrentHashMap<>();
 
     public CryptoManager(Plugin plugin) {
         this.plugin = plugin;
@@ -77,42 +78,71 @@ public class CryptoManager implements VaultCryptoAPI {
             if (player == null) {
                 return new VaultCryptoAPI.CryptoWallet("vx_00000000", cryptoName, 0.0);
             }
+            String safeCrypto = (cryptoName == null || cryptoName.trim().isEmpty()) ? "BTC" : cryptoName.trim().toUpperCase();
             UUID uuid = player.getUniqueId();
-            double bal = getOrLoadPlayerWallets(uuid).getOrDefault(cryptoName, 0.0);
-            return new VaultCryptoAPI.CryptoWallet("vx_" + uuid.toString().substring(0, 8), cryptoName, bal);
+            double bal = getOrLoadPlayerWallets(uuid).getOrDefault(safeCrypto, 0.0);
+            return new VaultCryptoAPI.CryptoWallet("vx_" + uuid.toString().substring(0, 8), safeCrypto, bal);
         };
         return executor != null ? CompletableFuture.supplyAsync(supplier, executor) : CompletableFuture.supplyAsync(supplier);
     }
 
+    public UUID resolveWalletOwner(String input) {
+        return resolveUuid(input);
+    }
+
+    public long getRemainingMineCooldownSeconds(UUID uuid) {
+        if (uuid == null || plugin == null) return 0L;
+        long cooldownSec = plugin.getConfig().getLong("crypto.mining-cooldown-seconds", 60L);
+        if (cooldownSec <= 0L) return 0L;
+        Long last = lastMineTimestamps.get(uuid);
+        if (last == null) return 0L;
+        long elapsedMs = System.currentTimeMillis() - last;
+        long cooldownMs = cooldownSec * 1000L;
+        return elapsedMs >= cooldownMs ? 0L : ((cooldownMs - elapsedMs) + 999L) / 1000L;
+    }
+
     public CompletableFuture<EconomyResponse> mineTokensAsync(OfflinePlayer player, String cryptoName, double amount, ExecutorService executor) {
-        if (!plugin.getConfig().getBoolean("crypto.enabled", true) || !plugin.getConfig().getBoolean("crypto.mining-enabled", true)) {
+        if (plugin != null && (!plugin.getConfig().getBoolean("crypto.enabled", true) || !plugin.getConfig().getBoolean("crypto.mining-enabled", true))) {
             return CompletableFuture.completedFuture(new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Crypto mining is disabled in config.yml"));
         }
-        if (player == null || Double.isNaN(amount) || Double.isInfinite(amount) || amount <= 0) {
+        if (player == null || cryptoName == null || cryptoName.trim().isEmpty()
+                || !net.milkbowl.vault.util.MoneyMath.isValidPositive(amount)) {
             return CompletableFuture.completedFuture(new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Invalid player or amount"));
         }
+        final String safeCrypto = cryptoName.trim().toUpperCase();
         java.util.function.Supplier<EconomyResponse> supplier = () -> {
             UUID uuid = player.getUniqueId();
             Map<String, Double> playerWallets = getOrLoadPlayerWallets(uuid);
-            double newBal = playerWallets.merge(cryptoName, amount, Double::sum);
+            double newBal;
+            synchronized (playerWallets) {
+                double current = playerWallets.getOrDefault(safeCrypto, 0.0);
+                newBal = net.milkbowl.vault.util.MoneyMath.add(current, amount);
+                playerWallets.put(safeCrypto, newBal);
+            }
+            lastMineTimestamps.put(uuid, System.currentTimeMillis());
 
             LocalFailoverManager failover = LocalFailoverManager.getInstance();
             if (failover != null) {
-                failover.saveCryptoWallet(uuid, cryptoName, newBal);
+                failover.saveCryptoWallet(uuid, safeCrypto, newBal);
             }
-            double difficulty = plugin.getConfig().getDouble("crypto.difficulty", 1.0);
-            net.milkbowl.vault.util.FoliaScheduler.runSync(plugin, () -> {
-                Bukkit.getPluginManager().callEvent(new VaultCryptoMineEvent(player, cryptoName, amount, difficulty));
-            });
-            return new EconomyResponse(amount, newBal, EconomyResponse.ResponseType.SUCCESS, "Mined " + amount + " " + cryptoName);
+            double difficulty = plugin != null ? plugin.getConfig().getDouble("crypto.difficulty", 1.0) : 1.0;
+            if (plugin != null) {
+                net.milkbowl.vault.util.FoliaScheduler.runSync(plugin, () -> {
+                    Bukkit.getPluginManager().callEvent(new VaultCryptoMineEvent(player, safeCrypto, amount, difficulty));
+                });
+            }
+            return new EconomyResponse(amount, newBal, EconomyResponse.ResponseType.SUCCESS, "Mined " + amount + " " + safeCrypto);
         };
         return executor != null ? CompletableFuture.supplyAsync(supplier, executor) : CompletableFuture.supplyAsync(supplier);
     }
 
     public CompletableFuture<Boolean> transferCryptoAsync(String fromAddress, String toAddress, String cryptoName, double amount, ExecutorService executor) {
-        if (!plugin.getConfig().getBoolean("crypto.enabled", true) || Double.isNaN(amount) || Double.isInfinite(amount) || amount <= 0) {
+        if ((plugin != null && !plugin.getConfig().getBoolean("crypto.enabled", true))
+                || cryptoName == null || cryptoName.trim().isEmpty()
+                || !net.milkbowl.vault.util.MoneyMath.isValidPositive(amount)) {
             return CompletableFuture.completedFuture(false);
         }
+        final String safeCrypto = cryptoName.trim().toUpperCase();
         java.util.function.Supplier<Boolean> supplier = () -> {
             UUID fromUuid = resolveUuid(fromAddress);
             UUID toUuid = resolveUuid(toAddress);
@@ -123,29 +153,29 @@ public class CryptoManager implements VaultCryptoAPI {
 
             double fromBal;
             double toBal;
-            double feePercent = plugin.getConfig().getDouble("crypto.transfer-fee-percent", 0.1);
-            double fee = (feePercent > 0) ? (amount * (feePercent / 100.0)) : 0.0;
-            double netTransfer = Math.max(0.0, amount - fee);
+            double feePercent = plugin != null ? plugin.getConfig().getDouble("crypto.transfer-fee-percent", 0.1) : 0.0;
+            double fee = (feePercent > 0) ? net.milkbowl.vault.util.MoneyMath.percent(amount, feePercent) : 0.0;
+            double netTransfer = net.milkbowl.vault.util.MoneyMath.subtractNonNegative(amount, fee);
 
             Map<String, Double> firstLock = fromUuid.compareTo(toUuid) < 0 ? fromWallet : toWallet;
             Map<String, Double> secondLock = fromUuid.compareTo(toUuid) < 0 ? toWallet : fromWallet;
 
             synchronized (firstLock) {
                 synchronized (secondLock) {
-                    fromBal = fromWallet.getOrDefault(cryptoName, 0.0);
-                    if (fromBal < amount) return false;
-                    fromBal -= amount;
-                    fromWallet.put(cryptoName, fromBal);
+                    fromBal = fromWallet.getOrDefault(safeCrypto, 0.0);
+                    if (net.milkbowl.vault.util.MoneyMath.compare(fromBal, amount) < 0) return false;
+                    fromBal = net.milkbowl.vault.util.MoneyMath.subtractNonNegative(fromBal, amount);
+                    fromWallet.put(safeCrypto, fromBal);
 
-                    toBal = toWallet.getOrDefault(cryptoName, 0.0) + netTransfer;
-                    toWallet.put(cryptoName, toBal);
+                    toBal = net.milkbowl.vault.util.MoneyMath.add(toWallet.getOrDefault(safeCrypto, 0.0), netTransfer);
+                    toWallet.put(safeCrypto, toBal);
                 }
             }
 
             LocalFailoverManager failover = LocalFailoverManager.getInstance();
             if (failover != null) {
-                failover.saveCryptoWallet(fromUuid, cryptoName, fromBal);
-                failover.saveCryptoWallet(toUuid, cryptoName, toBal);
+                failover.saveCryptoWallet(fromUuid, safeCrypto, fromBal);
+                failover.saveCryptoWallet(toUuid, safeCrypto, toBal);
             }
             return true;
         };

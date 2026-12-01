@@ -40,9 +40,13 @@ public class ExchangeSubCommand implements SubCommand {
 
     @Override
     public boolean execute(CommandSender sender, String label, String[] args) {
-        if (!sender.hasPermission("vault.convert") && !sender.hasPermission("vault.exchange")
-                && !sender.hasPermission("vault.admin")) {
+        if (!sender.hasPermission("vault.command.exchange") && !sender.hasPermission("vault.convert")
+                && !sender.hasPermission("vault.exchange") && !sender.hasPermission("vault.admin")) {
             sender.sendMessage(parent.getMsg("general.no-permission", "§cYou do not have permission to execute this command!"));
+            return true;
+        }
+        if (Vault.getExchangeRateManager() == null) {
+            sender.sendMessage(parent.getMsg("commands.exchange.disabled", "§cCurrency exchange module is disabled."));
             return true;
         }
 

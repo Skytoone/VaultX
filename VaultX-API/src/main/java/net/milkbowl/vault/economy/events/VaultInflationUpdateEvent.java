@@ -17,12 +17,20 @@ public class VaultInflationUpdateEvent extends Event {
     private final double baselineSupply;
 
     public VaultInflationUpdateEvent(String currency, double oldMultiplier, double newMultiplier, double currentSupply, double baselineSupply) {
-        super(true); // Is Asynchronous
+        super(isAsyncCurrentThread());
         this.currency = currency;
         this.oldMultiplier = oldMultiplier;
         this.newMultiplier = newMultiplier;
         this.currentSupply = currentSupply;
         this.baselineSupply = baselineSupply;
+    }
+
+    private static boolean isAsyncCurrentThread() {
+        try {
+            return !org.bukkit.Bukkit.isPrimaryThread();
+        } catch (Throwable ignored) {
+            return true;
+        }
     }
 
     public String getCurrency() {

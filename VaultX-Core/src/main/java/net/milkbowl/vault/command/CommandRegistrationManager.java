@@ -19,8 +19,87 @@ public class CommandRegistrationManager {
     private static final String[] ECONOMY_COMMANDS = {
             "money", "pay", "baltop", "bank", "loan",
             "mailbox", "escrow", "stocks", "exchange", "eco", "check",
-            "payday", "transactions", "subscribe", "dynamicpricing"
+            "payday", "transactions", "subscribe", "dynamicpricing",
+            "blackmarket", "discord"
     };
+
+    private static final java.util.Set<String> ESSENTIALS_CONFLICTING_COMMANDS = java.util.Set.of(
+            "money", "pay", "baltop", "eco"
+    );
+
+    private static String moduleForCommand(String commandName) {
+        return switch (commandName) {
+            case "bank" -> "banks";
+            case "loan" -> "loans";
+            case "mailbox" -> "mailbox";
+            case "escrow" -> "escrow";
+            case "stocks" -> "stocks";
+            case "exchange" -> "exchange";
+            case "check" -> "checks";
+            case "payday" -> "paydays";
+            case "subscribe" -> "subscriptions";
+            case "dynamicpricing" -> "dynamic-pricing";
+            case "blackmarket" -> "blackmarket";
+            case "discord" -> "discord";
+            default -> null;
+        };
+    }
+
+    private static boolean hasExistingEconomyPlugin(Plugin plugin) {
+        var pm = plugin.getServer().getPluginManager();
+        if (pm == null) return false;
+        return pm.getPlugin("Essentials") != null
+                || pm.getPlugin("EssentialsX") != null
+                || pm.getPlugin("CMI") != null;
+    }
+
+    private static SimpleCommandMap resolveCommandMap(Plugin plugin) throws Exception {
+        // 1. Paper 1.19+/1.20.6+/1.21+ native Server#getCommandMap()
+        try {
+            java.lang.reflect.Method getCommandMapMethod = plugin.getServer().getClass().getMethod("getCommandMap");
+            Object map = getCommandMapMethod.invoke(plugin.getServer());
+            if (map instanceof SimpleCommandMap scm) {
+                return scm;
+            }
+        } catch (NoSuchMethodException ignored) {
+        }
+        // 2. Spigot CraftServer#commandMap or PluginManager#commandMap
+        try {
+            Field serverMapField = plugin.getServer().getClass().getDeclaredField("commandMap");
+            serverMapField.setAccessible(true);
+            Object map = serverMapField.get(plugin.getServer());
+            if (map instanceof SimpleCommandMap scm) {
+                return scm;
+            }
+        } catch (NoSuchFieldException ignored) {
+        }
+        Field commandMapField = plugin.getServer().getPluginManager().getClass().getDeclaredField("commandMap");
+        commandMapField.setAccessible(true);
+        return (SimpleCommandMap) commandMapField.get(plugin.getServer().getPluginManager());
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Command> resolveKnownCommands(SimpleCommandMap commandMap) throws Exception {
+        try {
+            java.lang.reflect.Method getKnown = SimpleCommandMap.class.getMethod("getKnownCommands");
+            Object result = getKnown.invoke(commandMap);
+            if (result instanceof Map) {
+                return (Map<String, Command>) result;
+            }
+        } catch (NoSuchMethodException ignored) {
+        }
+        Field knownCommandsField = SimpleCommandMap.class.getDeclaredField("knownCommands");
+        knownCommandsField.setAccessible(true);
+        return (Map<String, Command>) knownCommandsField.get(commandMap);
+    }
+
+    private static void syncServerCommands(Plugin plugin) {
+        try {
+            java.lang.reflect.Method syncMethod = plugin.getServer().getClass().getMethod("syncCommands");
+            syncMethod.invoke(plugin.getServer());
+        } catch (Throwable ignored) {
+        }
+    }
 
     @SuppressWarnings("unchecked")
     public static void registerCommands(Plugin plugin, CommandExecutor executor, TabCompleter tabCompleter) {
@@ -34,13 +113,8 @@ public class CommandRegistrationManager {
         SimpleCommandMap commandMap;
         Map<String, Command> knownCommands;
         try {
-            Field commandMapField = plugin.getServer().getPluginManager().getClass().getDeclaredField("commandMap");
-            commandMapField.setAccessible(true);
-            commandMap = (SimpleCommandMap) commandMapField.get(plugin.getServer().getPluginManager());
-
-            Field knownCommandsField = SimpleCommandMap.class.getDeclaredField("knownCommands");
-            knownCommandsField.setAccessible(true);
-            knownCommands = (Map<String, Command>) knownCommandsField.get(commandMap);
+            commandMap = resolveCommandMap(plugin);
+            knownCommands = resolveKnownCommands(commandMap);
         } catch (Exception e) {
             plugin.getLogger().severe("Failed to access Bukkit commandMap via reflection: " + e.getMessage());
             return;
@@ -87,8 +161,22 @@ public class CommandRegistrationManager {
             cmd.unregister(commandMap);
         }
 
+        boolean overrideExisting = section.getBoolean("override-existing", false);
+        boolean externalEconPresent = hasExistingEconomyPlugin(plugin);
+        if (externalEconPresent && !overrideExisting) {
+            plugin.getLogger().info("[VaultX] Detected EssentialsX/CMI: skipping standalone /money, /pay, /baltop, /eco to avoid alias conflicts (set commands.override-existing: true to override; /vx commands remain active).");
+        }
+
         // 4. Register new custom commands
         for (String originalName : ECONOMY_COMMANDS) {
+            String requiredModule = moduleForCommand(originalName);
+            if (requiredModule != null && !Vault.isModuleEnabled(requiredModule)) {
+                continue;
+            }
+            if (externalEconPresent && !overrideExisting && ESSENTIALS_CONFLICTING_COMMANDS.contains(originalName)) {
+                continue;
+            }
+
             ConfigurationSection cmdSection = section.getConfigurationSection(originalName);
             if (cmdSection == null) {
                 // If it's not configured, we keep it as it is
@@ -129,5 +217,6 @@ public class CommandRegistrationManager {
                 commandMap.register(fallbackPrefix, dynamicCmd);
             }
         }
+        syncServerCommands(plugin);
     }
 }

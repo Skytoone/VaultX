@@ -2,6 +2,31 @@
 # Vault Modern X - Configuration
 # =======================================================
 
+# =======================================================
+# Feature Modules (Toggle any module on/off cleanly)
+# Disabled modules register zero tasks, zero listeners, and zero commands.
+# =======================================================
+modules:
+  banks: true
+  loans: true
+  stocks: true
+  exchange: true
+  mailbox: true
+  escrow: true
+  checks: true
+  paydays: true
+  subscriptions: true
+  dynamic-pricing: true
+  blackmarket: true
+  discord: true
+  crypto: true
+  auctions: true
+  staking: true
+  credit: true
+  enterprise: true
+  gui: true
+  towny-hooks: true
+
 economy:
   # Enable high-performance in-memory cache (O(1))
   # Recommended: true
@@ -41,8 +66,8 @@ dynamic-pricing:
     default: 1000000.0
 
 redis:
-  # Enable inter-server synchronization
-  enabled: true
+  # Enable inter-server synchronization (disabled by default for plug-and-play single-server setup)
+  enabled: false
   host: "127.0.0.1"
   port: 6379
   password: ""
@@ -106,8 +131,8 @@ storage:
   type: "sqlite"
 
   # Sync engine provider across servers for RAM cache invalidation and atomic sync.
-  # Possible values: redis, postgresql, none
-  sync-provider: "redis"
+  # Possible values: none, redis, postgresql
+  sync-provider: "none"
 
   # Prune player transactions and security audits older than this number of days (runs hourly).
   # Set to -1 or 0 to disable automated pruning.
@@ -379,6 +404,9 @@ subscriptions:
 # Dynamic Commands & Aliases Configuration (Commandes Personnalisables)
 # Permet de renommer les commandes, de modifier les alias et les permissions requises.
 commands:
+  # When false, if EssentialsX or CMI is installed, VaultX will not override /money, /pay, /baltop, /eco
+  # (all VaultX features remain accessible via /vx <subcommand>).
+  override-existing: false
   vaultx:
     enabled: true
     name: "vaultx"
@@ -561,6 +589,8 @@ auctions:
   max-duration-minutes: 1440
 
 settings:
+  # Language file to load from plugins/Vault/lang/ ("en" or "fr")
+  language: "en"
   # Enable automatic update checking at startup
   check-updates: true
 

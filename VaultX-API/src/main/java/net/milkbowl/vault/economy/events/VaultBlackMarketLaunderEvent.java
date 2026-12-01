@@ -17,9 +17,17 @@ public class VaultBlackMarketLaunderEvent extends Event implements Cancellable {
     private double dirtyAmount;
 
     public VaultBlackMarketLaunderEvent(Player player, double dirtyAmount) {
-        super(false); // Synchronous
+        super(isAsyncCurrentThread());
         this.player = player;
         this.dirtyAmount = dirtyAmount;
+    }
+
+    private static boolean isAsyncCurrentThread() {
+        try {
+            return !org.bukkit.Bukkit.isPrimaryThread();
+        } catch (Throwable ignored) {
+            return true;
+        }
     }
 
     public Player getPlayer() {

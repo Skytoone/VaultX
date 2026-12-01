@@ -17,11 +17,19 @@ public class VaultMilestoneReachedEvent extends Event {
     private final String rewardCommand;
 
     public VaultMilestoneReachedEvent(OfflinePlayer player, String currency, double milestoneAmount, String rewardCommand) {
-        super(true); // Asynchronous
+        super(isAsyncCurrentThread());
         this.player = player;
         this.currency = currency;
         this.milestoneAmount = milestoneAmount;
         this.rewardCommand = rewardCommand;
+    }
+
+    private static boolean isAsyncCurrentThread() {
+        try {
+            return !org.bukkit.Bukkit.isPrimaryThread();
+        } catch (Throwable ignored) {
+            return true;
+        }
     }
 
     public OfflinePlayer getPlayer() {

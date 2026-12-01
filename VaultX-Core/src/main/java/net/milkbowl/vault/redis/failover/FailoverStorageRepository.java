@@ -5,6 +5,7 @@ import net.milkbowl.vault.persistence.repository.AccountRepository;
 import net.milkbowl.vault.persistence.repository.AuditRepository;
 import net.milkbowl.vault.persistence.repository.BankRepository;
 import net.milkbowl.vault.persistence.repository.BlackMarketRepository;
+import net.milkbowl.vault.persistence.repository.EnterpriseBankingRepository;
 import net.milkbowl.vault.persistence.repository.LoanRepository;
 import net.milkbowl.vault.persistence.repository.MailboxRepository;
 import net.milkbowl.vault.persistence.repository.StakingAuctionRepository;
@@ -34,6 +35,7 @@ public class FailoverStorageRepository {
     private final AuditRepository auditRepository;
     private final BlackMarketRepository blackMarketRepository;
     private final StakingAuctionRepository stakingAuctionRepository;
+    private final EnterpriseBankingRepository enterpriseBankingRepository;
 
     public FailoverStorageRepository(Plugin plugin) {
         this.plugin = plugin;
@@ -46,6 +48,7 @@ public class FailoverStorageRepository {
         this.auditRepository = new AuditRepository(dbManager);
         this.blackMarketRepository = new BlackMarketRepository(dbManager);
         this.stakingAuctionRepository = new StakingAuctionRepository(dbManager);
+        this.enterpriseBankingRepository = new EnterpriseBankingRepository(dbManager);
     }
 
     public Plugin getPlugin() {
@@ -86,6 +89,10 @@ public class FailoverStorageRepository {
 
     public StakingAuctionRepository getStakingAuctionRepository() {
         return stakingAuctionRepository;
+    }
+
+    public EnterpriseBankingRepository getEnterpriseBankingRepository() {
+        return enterpriseBankingRepository;
     }
 
     public void close() {
@@ -163,37 +170,55 @@ public class FailoverStorageRepository {
     }
 
     public void saveCheck(String id, double amount, String currency, UUID creatorUuid) {
-        String query = "INSERT INTO active_checks (id, amount, currency, creator_uuid, status) VALUES (?, ?, ?, ?, 'ACTIVE')";
+        long now = System.currentTimeMillis();
+        String query = "INSERT INTO active_checks (id, amount, currency, creator_uuid, status, created_at) VALUES (?, ?, ?, ?, 'ACTIVE', ?)";
         dbManager.executeDatabaseOperation(conn -> {
             try (java.sql.PreparedStatement pstmt = conn.prepareStatement(query)) {
                 pstmt.setString(1, id);
                 pstmt.setDouble(2, amount);
                 pstmt.setString(3, currency);
-                pstmt.setString(4, creatorUuid.toString());
+                pstmt.setString(4, creatorUuid != null ? creatorUuid.toString() : new UUID(0L, 0L).toString());
+                pstmt.setLong(5, now);
                 pstmt.executeUpdate();
             }
         }, "Failed to save check " + id);
     }
 
     public LocalCheckRecord getCheck(String id) {
-        String query = "SELECT amount, currency, creator_uuid, status FROM active_checks WHERE id = ?";
+        String query = "SELECT amount, currency, creator_uuid, status, created_at FROM active_checks WHERE id = ?";
         return dbManager.executeDatabaseQuery(conn -> {
             try (java.sql.PreparedStatement pstmt = conn.prepareStatement(query)) {
                 pstmt.setString(1, id);
                 try (java.sql.ResultSet rs = pstmt.executeQuery()) {
                     if (rs.next()) {
+                        long createdAt = 0L;
+                        try {
+                            createdAt = rs.getLong("created_at");
+                        } catch (Exception ignored) {}
                         return new LocalCheckRecord(
                                 id,
                                 rs.getDouble("amount"),
                                 rs.getString("currency"),
                                 UUID.fromString(rs.getString("creator_uuid")),
-                                rs.getString("status")
+                                rs.getString("status"),
+                                createdAt
                         );
                     }
                 }
             }
             return null;
         }, null, "Failed to get check " + id);
+    }
+
+    public boolean claimCheckAtomic(String id) {
+        if (id == null || id.isEmpty()) return false;
+        String query = "UPDATE active_checks SET status = 'CLAIMED' WHERE id = ? AND status = 'ACTIVE'";
+        return dbManager.executeDatabaseUpdateQuery(conn -> {
+            try (java.sql.PreparedStatement pstmt = conn.prepareStatement(query)) {
+                pstmt.setString(1, id);
+                return pstmt.executeUpdate() > 0;
+            }
+        }, false, "Failed to atomically claim check " + id);
     }
 
     public void updateCheckStatus(String id, String status) {

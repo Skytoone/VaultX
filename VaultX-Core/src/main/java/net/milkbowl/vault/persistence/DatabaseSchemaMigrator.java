@@ -25,38 +25,39 @@ public class DatabaseSchemaMigrator {
             try (Statement stmt = conn.createStatement()) {
                 String autoIncrementKey = isMySQL ? "BIGINT PRIMARY KEY AUTO_INCREMENT" : (isPostgreSQL ? "BIGSERIAL PRIMARY KEY" : "INTEGER PRIMARY KEY AUTOINCREMENT");
                 String bigintType = (isMySQL || isPostgreSQL) ? "BIGINT" : "LONG";
+                String doubleType = isPostgreSQL ? "DOUBLE PRECISION" : "DOUBLE";
 
                 stmt.execute("CREATE TABLE IF NOT EXISTS pending_syncs (" +
                         "id " + autoIncrementKey + ", " +
                         "uuid VARCHAR(36) NOT NULL, " +
                         "currency VARCHAR(32) NOT NULL, " +
-                        "balance DOUBLE NOT NULL, " +
+                        "balance " + doubleType + " NOT NULL, " +
                         "timestamp " + bigintType + " NOT NULL)");
 
                 stmt.execute("CREATE TABLE IF NOT EXISTS local_banks (" +
                         "name VARCHAR(64) PRIMARY KEY, " +
-                        "balance DOUBLE NOT NULL)");
+                        "balance " + doubleType + " NOT NULL)");
 
                 stmt.execute("CREATE TABLE IF NOT EXISTS security_audits (" +
                         "id " + autoIncrementKey + ", " +
                         "timestamp " + bigintType + " NOT NULL, " +
                         "uuid VARCHAR(36), " +
                         "name VARCHAR(64), " +
-                        "amount DOUBLE, " +
+                        "amount " + doubleType + ", " +
                         "action VARCHAR(32), " +
                         "details TEXT)");
 
                 stmt.execute("CREATE TABLE IF NOT EXISTS custom_currency_balances (" +
                         "uuid VARCHAR(36) NOT NULL, " +
                         "currency VARCHAR(32) NOT NULL, " +
-                        "balance DOUBLE NOT NULL, " +
+                        "balance " + doubleType + " NOT NULL, " +
                         "last_updated " + bigintType + " NOT NULL DEFAULT 0, " +
                         "PRIMARY KEY (uuid, currency))");
 
                 stmt.execute("CREATE TABLE IF NOT EXISTS user_balances (" +
                         "uuid VARCHAR(36) NOT NULL, " +
                         "currency VARCHAR(32) NOT NULL, " +
-                        "balance DOUBLE NOT NULL, " +
+                        "balance " + doubleType + " NOT NULL, " +
                         "last_updated " + bigintType + " NOT NULL DEFAULT 0, " +
                         "PRIMARY KEY (uuid, currency))");
 
@@ -70,7 +71,7 @@ public class DatabaseSchemaMigrator {
                         "uuid VARCHAR(36) NOT NULL, " +
                         "type VARCHAR(32) NOT NULL, " +
                         "currency VARCHAR(32) NOT NULL, " +
-                        "amount DOUBLE NOT NULL, " +
+                        "amount " + doubleType + " NOT NULL, " +
                         "other_party VARCHAR(64), " +
                         "category VARCHAR(32) NOT NULL DEFAULT 'OTHER')");
 
@@ -78,8 +79,8 @@ public class DatabaseSchemaMigrator {
                         "day_timestamp " + bigintType + " NOT NULL, " +
                         "currency VARCHAR(32) NOT NULL, " +
                         "category VARCHAR(32) NOT NULL, " +
-                        "amount_created DOUBLE NOT NULL, " +
-                        "amount_destroyed DOUBLE NOT NULL, " +
+                        "amount_created " + doubleType + " NOT NULL, " +
+                        "amount_destroyed " + doubleType + " NOT NULL, " +
                         "PRIMARY KEY (day_timestamp, currency, category))");
 
                 stmt.execute("CREATE TABLE IF NOT EXISTS pending_webhooks (" +
@@ -92,14 +93,14 @@ public class DatabaseSchemaMigrator {
                         "id VARCHAR(36) PRIMARY KEY, " +
                         "sender VARCHAR(36) NOT NULL, " +
                         "receiver VARCHAR(36) NOT NULL, " +
-                        "amount DOUBLE NOT NULL, " +
+                        "amount " + doubleType + " NOT NULL, " +
                         "currency VARCHAR(32) NOT NULL, " +
                         "status VARCHAR(16) NOT NULL, " +
                         "timeout_at " + bigintType + " NOT NULL)");
 
                 stmt.execute("CREATE TABLE IF NOT EXISTS exchange_rates (" +
                         "currency VARCHAR(32) PRIMARY KEY, " +
-                        "rate DOUBLE NOT NULL, " +
+                        "rate " + doubleType + " NOT NULL, " +
                         "last_updated " + bigintType + " NOT NULL)");
 
                 stmt.execute("CREATE TABLE IF NOT EXISTS bank_accounts (" +
@@ -118,7 +119,7 @@ public class DatabaseSchemaMigrator {
                         "uuid VARCHAR(36) NOT NULL, " +
                         "sender_name VARCHAR(64), " +
                         "message TEXT, " +
-                        "amount DOUBLE NOT NULL, " +
+                        "amount " + doubleType + " NOT NULL, " +
                         "currency VARCHAR(32) NOT NULL, " +
                         "status VARCHAR(16) NOT NULL, " +
                         "timestamp " + bigintType + " NOT NULL)");
@@ -130,41 +131,42 @@ public class DatabaseSchemaMigrator {
                 stmt.execute("CREATE TABLE IF NOT EXISTS player_stocks (" +
                         "uuid VARCHAR(36) NOT NULL, " +
                         "commodity VARCHAR(32) NOT NULL, " +
-                        "shares DOUBLE NOT NULL, " +
+                        "shares " + doubleType + " NOT NULL, " +
                         "PRIMARY KEY (uuid, commodity))");
 
                 stmt.execute("CREATE TABLE IF NOT EXISTS commodity_prices (" +
                         "commodity VARCHAR(32) PRIMARY KEY, " +
-                        "price DOUBLE NOT NULL, " +
+                        "price " + doubleType + " NOT NULL, " +
                         "last_updated " + bigintType + " NOT NULL)");
 
                 stmt.execute("CREATE TABLE IF NOT EXISTS active_checks (" +
                         "id VARCHAR(36) PRIMARY KEY, " +
-                        "amount DOUBLE NOT NULL, " +
+                        "amount " + doubleType + " NOT NULL, " +
                         "currency VARCHAR(32) NOT NULL, " +
                         "creator_uuid VARCHAR(36) NOT NULL, " +
-                        "status VARCHAR(16) NOT NULL)");
+                        "status VARCHAR(16) NOT NULL, " +
+                        "created_at " + bigintType + " NOT NULL DEFAULT 0)");
 
                 stmt.execute("CREATE TABLE IF NOT EXISTS bank_loans (" +
                         "id VARCHAR(36) PRIMARY KEY, " +
                         "borrower VARCHAR(36) NOT NULL, " +
                         "bank_name VARCHAR(64) NOT NULL, " +
-                        "principal DOUBLE NOT NULL, " +
-                        "remaining DOUBLE NOT NULL, " +
-                        "interest_rate DOUBLE NOT NULL, " +
+                        "principal " + doubleType + " NOT NULL, " +
+                        "remaining " + doubleType + " NOT NULL, " +
+                        "interest_rate " + doubleType + " NOT NULL, " +
                         "next_billing " + bigintType + " NOT NULL, " +
                         "status VARCHAR(16) NOT NULL)");
 
                 stmt.execute("CREATE TABLE IF NOT EXISTS player_debts (" +
                         "uuid VARCHAR(36) PRIMARY KEY, " +
-                        "amount DOUBLE NOT NULL)");
+                        "amount " + doubleType + " NOT NULL)");
 
                 stmt.execute("CREATE TABLE IF NOT EXISTS player_subscriptions (" +
                         "id VARCHAR(36) PRIMARY KEY, " +
                         "subscriber VARCHAR(36) NOT NULL, " +
                         "target_type VARCHAR(16) NOT NULL, " +
                         "target VARCHAR(64) NOT NULL, " +
-                        "amount DOUBLE NOT NULL, " +
+                        "amount " + doubleType + " NOT NULL, " +
                         "currency VARCHAR(32) NOT NULL, " +
                         "interval_hours INT NOT NULL, " +
                         "last_billing " + bigintType + " NOT NULL, " +
@@ -186,19 +188,19 @@ public class DatabaseSchemaMigrator {
                         "label VARCHAR(128) NOT NULL, " +
                         "timestamp " + bigintType + " NOT NULL, " +
                         "total_accounts INT NOT NULL, " +
-                        "total_net_worth DOUBLE NOT NULL)");
+                        "total_net_worth " + doubleType + " NOT NULL)");
 
                 stmt.execute("CREATE TABLE IF NOT EXISTS snapshot_balances (" +
                         "snapshot_id VARCHAR(64) NOT NULL, " +
                         "uuid VARCHAR(36) NOT NULL, " +
                         "currency VARCHAR(32) NOT NULL, " +
-                        "balance DOUBLE NOT NULL, " +
+                        "balance " + doubleType + " NOT NULL, " +
                         "PRIMARY KEY (snapshot_id, uuid, currency))");
 
                 stmt.execute("CREATE TABLE IF NOT EXISTS crypto_wallets (" +
                         "uuid VARCHAR(36) NOT NULL, " +
                         "crypto_name VARCHAR(32) NOT NULL, " +
-                        "balance DOUBLE NOT NULL, " +
+                        "balance " + doubleType + " NOT NULL, " +
                         "PRIMARY KEY (uuid, crypto_name))");
 
                 stmt.execute("CREATE TABLE IF NOT EXISTS local_auctions (" +
@@ -206,8 +208,8 @@ public class DatabaseSchemaMigrator {
                         "seller_uuid VARCHAR(36) NOT NULL, " +
                         "item_data TEXT NOT NULL, " +
                         "currency VARCHAR(32) NOT NULL, " +
-                        "starting_price DOUBLE NOT NULL, " +
-                        "current_bid DOUBLE NOT NULL, " +
+                        "starting_price " + doubleType + " NOT NULL, " +
+                        "current_bid " + doubleType + " NOT NULL, " +
                         "highest_bidder_uuid VARCHAR(36), " +
                         "duration_ms " + bigintType + " NOT NULL, " +
                         "expires_at_ms " + bigintType + " NOT NULL, " +
@@ -222,8 +224,8 @@ public class DatabaseSchemaMigrator {
                         "deposit_id VARCHAR(64) PRIMARY KEY, " +
                         "player_uuid VARCHAR(36) NOT NULL, " +
                         "currency VARCHAR(32) NOT NULL, " +
-                        "principal DOUBLE NOT NULL, " +
-                        "interest_rate DOUBLE NOT NULL, " +
+                        "principal " + doubleType + " NOT NULL, " +
+                        "interest_rate " + doubleType + " NOT NULL, " +
                         "staked_at_ms " + bigintType + " NOT NULL, " +
                         "lock_period_ms " + bigintType + " NOT NULL, " +
                         "is_matured INT NOT NULL, " +
@@ -232,15 +234,74 @@ public class DatabaseSchemaMigrator {
                 stmt.execute("CREATE TABLE IF NOT EXISTS local_credit_accounts (" +
                         "uuid VARCHAR(36) NOT NULL, " +
                         "currency VARCHAR(32) NOT NULL, " +
-                        "overdraft_limit DOUBLE NOT NULL, " +
-                        "current_used_credit DOUBLE NOT NULL, " +
+                        "overdraft_limit " + doubleType + " NOT NULL, " +
+                        "current_used_credit " + doubleType + " NOT NULL, " +
                         "credit_score INT NOT NULL, " +
                         "is_frozen INT NOT NULL, " +
                         "PRIMARY KEY (uuid, currency))");
 
                 stmt.execute("CREATE TABLE IF NOT EXISTS dirty_balances (" +
                         "uuid VARCHAR(36) PRIMARY KEY, " +
-                        "amount DOUBLE NOT NULL)");
+                        "amount " + doubleType + " NOT NULL)");
+
+                // Enterprise banking tables (MultiSig, AMM, Smart Contracts, Standing Orders, Loyalty)
+                stmt.execute("CREATE TABLE IF NOT EXISTS multisig_accounts (" +
+                        "account_id VARCHAR(64) PRIMARY KEY, " +
+                        "name VARCHAR(128) NOT NULL, " +
+                        "currency VARCHAR(32) NOT NULL, " +
+                        "balance " + doubleType + " NOT NULL, " +
+                        "required_signatures INT NOT NULL, " +
+                        "members_csv TEXT NOT NULL)");
+
+                stmt.execute("CREATE TABLE IF NOT EXISTS multisig_transactions (" +
+                        "tx_id VARCHAR(64) PRIMARY KEY, " +
+                        "account_id VARCHAR(64) NOT NULL, " +
+                        "requester_uuid VARCHAR(36) NOT NULL, " +
+                        "target_uuid VARCHAR(36) NOT NULL, " +
+                        "amount " + doubleType + " NOT NULL, " +
+                        "currency VARCHAR(32) NOT NULL, " +
+                        "signers_csv TEXT NOT NULL, " +
+                        "required_signatures INT NOT NULL, " +
+                        "expires_at " + bigintType + " NOT NULL, " +
+                        "status VARCHAR(16) NOT NULL)");
+
+                stmt.execute("CREATE TABLE IF NOT EXISTS amm_pools (" +
+                        "pool_id VARCHAR(128) PRIMARY KEY, " +
+                        "base_currency VARCHAR(32) NOT NULL, " +
+                        "target_currency VARCHAR(32) NOT NULL, " +
+                        "base_reserve " + doubleType + " NOT NULL, " +
+                        "target_reserve " + doubleType + " NOT NULL, " +
+                        "fee_percentage " + doubleType + " NOT NULL)");
+
+                stmt.execute("CREATE TABLE IF NOT EXISTS smart_contracts (" +
+                        "contract_id VARCHAR(64) PRIMARY KEY, " +
+                        "creator_uuid VARCHAR(36) NOT NULL, " +
+                        "target_uuid VARCHAR(36), " +
+                        "contract_type VARCHAR(16) NOT NULL, " +
+                        "locked_amount " + doubleType + " NOT NULL, " +
+                        "currency VARCHAR(32) NOT NULL, " +
+                        "expires_at " + bigintType + " NOT NULL, " +
+                        "status VARCHAR(16) NOT NULL)");
+
+                stmt.execute("CREATE TABLE IF NOT EXISTS standing_orders (" +
+                        "order_id VARCHAR(64) PRIMARY KEY, " +
+                        "payer_uuid VARCHAR(36) NOT NULL, " +
+                        "payee_uuid VARCHAR(36) NOT NULL, " +
+                        "amount " + doubleType + " NOT NULL, " +
+                        "currency VARCHAR(32) NOT NULL, " +
+                        "interval_seconds " + bigintType + " NOT NULL, " +
+                        "next_payment_time " + bigintType + " NOT NULL, " +
+                        "status VARCHAR(32) NOT NULL, " +
+                        "consecutive_failures INT NOT NULL)");
+
+                stmt.execute("CREATE TABLE IF NOT EXISTS loyalty_profiles (" +
+                        "uuid VARCHAR(36) PRIMARY KEY, " +
+                        "total_spent " + doubleType + " NOT NULL, " +
+                        "loyalty_points " + doubleType + " NOT NULL)");
+
+                try {
+                    stmt.execute("ALTER TABLE active_checks ADD COLUMN created_at " + bigintType + " NOT NULL DEFAULT 0");
+                } catch (SQLException ignored) {}
 
                 try {
                     stmt.execute("ALTER TABLE custom_currency_balances ADD COLUMN last_updated " + bigintType + " NOT NULL DEFAULT 0");

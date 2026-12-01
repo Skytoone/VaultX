@@ -51,14 +51,21 @@ public class DatabaseConnectionManager {
                 props = "?" + props;
             }
 
-            boolean hasMariaDBDriver = hasClass("org.mariadb.jdbc.Driver");
-            String protocol = ("mariadb".equals(storageType) && hasMariaDBDriver) ? "mariadb" : "mysql";
+            boolean hasMariaDBDriver = hasClass(org.mariadb.jdbc.Driver.class.getName());
+            boolean hasMysqlDriver = hasClass("com.mysql.cj.jdbc.Driver") || hasClass("com.mysql.jdbc.Driver");
+            String protocol = ("mariadb".equals(storageType) && hasMariaDBDriver) || (!hasMysqlDriver && hasMariaDBDriver) ? "mariadb" : "mysql";
+            if ("mariadb".equals(protocol) && !props.contains("permitMysqlScheme")) {
+                props = props.isEmpty() ? "?permitMysqlScheme=true" : props + "&permitMysqlScheme=true";
+            }
             this.jdbcUrl = "jdbc:" + protocol + "://" + host + ":" + port + "/" + db + props;
 
             registerDriver(storageType);
 
             HikariConfig config = new HikariConfig();
             config.setJdbcUrl(jdbcUrl);
+            if ("mariadb".equals(protocol)) {
+                config.setDriverClassName(org.mariadb.jdbc.Driver.class.getName());
+            }
             config.setUsername(dbUser);
             config.setPassword(dbPass);
             config.setMaximumPoolSize(maxPoolSize);
@@ -85,6 +92,7 @@ public class DatabaseConnectionManager {
 
             HikariConfig config = new HikariConfig();
             config.setJdbcUrl(jdbcUrl);
+            config.setDriverClassName(org.postgresql.Driver.class.getName());
             config.setUsername(dbUser);
             config.setPassword(dbPass);
             config.setMaximumPoolSize(maxPoolSize);
@@ -108,10 +116,20 @@ public class DatabaseConnectionManager {
             config.setMaximumPoolSize(2);
             config.setMinimumIdle(1);
             config.setConnectionTimeout(5000);
-            config.setConnectionInitSql("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;");
+            config.setConnectionInitSql("PRAGMA busy_timeout=5000");
             config.addDataSourceProperty("busy_timeout", "5000");
 
             this.dataSource = new HikariDataSource(config);
+
+            // Apply SQLite PRAGMAs individually (SQLite JDBC ignores statements after ';' in connectionInitSql)
+            try (Connection conn = this.dataSource.getConnection();
+                 java.sql.Statement stmt = conn.createStatement()) {
+                stmt.execute("PRAGMA journal_mode=WAL");
+                stmt.execute("PRAGMA synchronous=NORMAL");
+                stmt.execute("PRAGMA busy_timeout=5000");
+            } catch (SQLException e) {
+                plugin.getLogger().warning("[Vault Failover] Could not apply SQLite PRAGMAs: " + e.getMessage());
+            }
         }
         
         new DatabaseSchemaMigrator(this).initDatabase();

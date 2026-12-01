@@ -90,6 +90,14 @@
             <scope>compile</scope>
         </dependency>
 
+        <!-- MariaDB / MySQL JDBC Driver for out-of-the-box MySQL & MariaDB support -->
+        <dependency>
+            <groupId>org.mariadb.jdbc</groupId>
+            <artifactId>mariadb-java-client</artifactId>
+            <version>3.3.3</version>
+            <scope>compile</scope>
+        </dependency>
+
         <!-- Testing Dependencies -->
         <dependency>
             <groupId>org.junit.jupiter</groupId>
@@ -131,9 +139,15 @@
                 <filtering>true</filtering>
                 <includes>
                     <include>plugin.yml</include>
+                </includes>
+            </resource>
+            <resource>
+                <directory>src/main/resources</directory>
+                <filtering>false</filtering>
+                <includes>
                     <include>config.yml</include>
-                    <include>messages.yml</include>
                     <include>gui.yml</include>
+                    <include>lang/**</include>
                 </includes>
             </resource>
         </resources>
@@ -163,32 +177,40 @@
                             <include>org.json:*</include>
                             <include>com.zaxxer:HikariCP</include>
                             <include>org.postgresql:postgresql</include>
+                            <include>org.mariadb.jdbc:mariadb-java-client</include>
                         </includes>
                     </artifactSet>
+                    <transformers>
+                        <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
+                    </transformers>
                     <relocations>
                         <relocation>
                             <pattern>org.bstats</pattern>
-                            <shadedPattern>net.milkbowl.vault.metrics</shadedPattern>
+                            <shadedPattern>net.milkbowl.vault.libs.bstats</shadedPattern>
                         </relocation>
                         <relocation>
                             <pattern>redis.clients.jedis</pattern>
-                            <shadedPattern>net.milkbowl.vault.redis</shadedPattern>
+                            <shadedPattern>net.milkbowl.vault.libs.jedis</shadedPattern>
                         </relocation>
                         <relocation>
                             <pattern>com.zaxxer.hikari</pattern>
-                            <shadedPattern>net.milkbowl.vault.hikari</shadedPattern>
+                            <shadedPattern>net.milkbowl.vault.libs.hikari</shadedPattern>
                         </relocation>
                         <relocation>
                             <pattern>org.postgresql</pattern>
-                            <shadedPattern>net.milkbowl.vault.postgresql</shadedPattern>
+                            <shadedPattern>net.milkbowl.vault.libs.postgresql</shadedPattern>
+                        </relocation>
+                        <relocation>
+                            <pattern>org.mariadb.jdbc</pattern>
+                            <shadedPattern>net.milkbowl.vault.libs.mariadb</shadedPattern>
                         </relocation>
                         <relocation>
                             <pattern>org.apache.commons.pool2</pattern>
-                            <shadedPattern>net.milkbowl.vault.pool2</shadedPattern>
+                            <shadedPattern>net.milkbowl.vault.libs.pool2</shadedPattern>
                         </relocation>
                         <relocation>
                             <pattern>org.json</pattern>
-                            <shadedPattern>net.milkbowl.vault.json</shadedPattern>
+                            <shadedPattern>net.milkbowl.vault.libs.json</shadedPattern>
                         </relocation>
                     </relocations>
                     <outputFile>${project.parent.basedir}/target/VaultX-${project.version}.jar</outputFile>

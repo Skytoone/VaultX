@@ -1,0 +1,39 @@
+name: Build & Test VaultX
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Maven Build & Unit Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: 'maven'
+
+      - name: Build & run unit tests
+        run: mvn -B clean test package
+
+      - name: Upload VaultX plugin JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: VaultX-Plugin
+          path: target/VaultX-*.jar
+
+      - name: Upload VaultX-API JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: VaultX-API
+          path: VaultX-API/target/VaultX-API-*.jar

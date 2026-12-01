@@ -58,14 +58,40 @@ public class BankTransactionHandler {
             }
 
             if (creationCost > 0) {
-                parent.runSync(() -> econ.withdrawPlayer(player, creationCost));
+                java.util.concurrent.CompletableFuture<EconomyResponse> withdrawFuture = new java.util.concurrent.CompletableFuture<>();
+                net.milkbowl.vault.util.FoliaScheduler.runEntitySync(parent.getPlugin(), player, () -> {
+                    try {
+                        if (econ.getBalance(player) < creationCost) {
+                            withdrawFuture.complete(new EconomyResponse(0, econ.getBalance(player), EconomyResponse.ResponseType.FAILURE, "Insufficient funds"));
+                        } else {
+                            withdrawFuture.complete(econ.withdrawPlayer(player, creationCost));
+                        }
+                    } catch (Exception ex) {
+                        withdrawFuture.complete(new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, ex.getMessage()));
+                    }
+                });
+                EconomyResponse wRes = withdrawFuture.join();
+                if (wRes == null || !wRes.transactionSuccess()) {
+                    net.milkbowl.vault.util.FoliaScheduler.runEntitySync(parent.getPlugin(), player, () ->
+                            sender.sendMessage(parent.getMsg("bank.creation-insufficient-funds",
+                                    "§cCreating a bank account costs %cost%. Insufficient funds.")
+                                    .replace("%cost%", econ.format(creationCost))));
+                    return;
+                }
             }
 
             fm.createBankAccount(bankName, player.getUniqueId());
             fm.saveBankBalance(bankName, 0.0);
 
-            parent.runSync(() -> {
-                econ.createBank(bankName, player);
+            net.milkbowl.vault.util.FoliaScheduler.runEntitySync(parent.getPlugin(), player, () -> {
+                EconomyResponse cRes = econ.createBank(bankName, player);
+                if (cRes != null && !cRes.transactionSuccess() && creationCost > 0) {
+                    econ.depositPlayer(player, creationCost);
+                    parent.runAsync(() -> fm.deleteBankAccount(bankName));
+                    sender.sendMessage(parent.getMsg("bank.create-failed", "§cFailed to create bank account: %error%")
+                            .replace("%error%", cRes.errorMessage != null ? cRes.errorMessage : "Unknown error"));
+                    return;
+                }
                 sender.sendMessage(parent.getMsg("bank.create-success",
                         "§a§l✔ §aShared bank account §e%name% §asuccessfully created. You are the Owner (OWNER).")
                         .replace("%name%", bankName));
@@ -123,10 +149,12 @@ public class BankTransactionHandler {
                         "§a§l✔ §aDeposited §e%amount% §ainto account §e%name%§a.")
                         .replace("%amount%", econ.format(amount))
                         .replace("%name%", bankName));
-                parent.runAsync(() -> {
-                    double currentBal = fm.getBankBalance(bankName);
-                    fm.saveBankBalance(bankName, currentBal + amount);
-                });
+                // OptimizedEconomy already persists bank balance atomically in local_banks;
+                // only mirror exact balance for external providers to avoid double-counting!
+                if (!(econ instanceof net.milkbowl.vault.economy.OptimizedEconomy)) {
+                    final double authoritativeBal = dRes.balance;
+                    parent.runAsync(() -> fm.saveBankBalance(bankName, authoritativeBal));
+                }
             } else {
                 econ.depositPlayer(player, amount);
                 sender.sendMessage(parent.getMsg("bank.deposit-failed", "§c§l❌ §cDeposit failed: %error%")
@@ -179,10 +207,12 @@ public class BankTransactionHandler {
                                 "§a§l✔ §aWithdrew §e%amount% §afrom account §e%name%§a.")
                                 .replace("%amount%", econ.format(amount))
                                 .replace("%name%", bankName));
-                        parent.runAsync(() -> {
-                            double currentBal = fm.getBankBalance(bankName);
-                            fm.saveBankBalance(bankName, Math.max(0, currentBal - amount));
-                        });
+                        // OptimizedEconomy already persists bank balance atomically in local_banks;
+                        // only mirror exact balance for external providers to avoid double-subtracting!
+                        if (!(econ instanceof net.milkbowl.vault.economy.OptimizedEconomy)) {
+                            final double authoritativeBal = Math.max(0.0, wRes.balance);
+                            parent.runAsync(() -> fm.saveBankBalance(bankName, authoritativeBal));
+                        }
                     } else {
                         econ.bankDeposit(bankName, amount);
                         sender.sendMessage(parent.getMsg("bank.withdraw-failed-deposit",

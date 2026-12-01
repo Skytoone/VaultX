@@ -114,7 +114,8 @@ public class StocksGUIView {
                 bankSharePrices.put(bank, Math.max(10.0, bal / 100.0));
             }
 
-            FoliaScheduler.runSync(plugin, () -> {
+            FoliaScheduler.runEntitySync(plugin, player, () -> {
+                if (!player.isOnline()) return;
                 inv.setItem(10, loadCommodityItem("gold", GOLD_INGOT, "§e§lGold", goldPrice, goldShares, econ));
                 inv.setItem(12, loadCommodityItem("iron", IRON_INGOT, "§f§lIron", ironPrice, ironShares, econ));
                 inv.setItem(14, loadCommodityItem("emerald", EMERALD, "§a§lEmerald", emeraldPrice, emeraldShares, econ));
@@ -163,79 +164,32 @@ public class StocksGUIView {
 
             final String finalComm = commodity;
             final double finalAmt = amount;
-
-            FoliaScheduler.runAsync(plugin, () -> {
-                double price = fm.getCommodityPrice(finalComm);
-                if (price <= 0.0)
-                    return;
-
-                double currentShares = fm.getPlayerStockShares(player.getUniqueId(), finalComm);
-
-                FoliaScheduler.runSync(plugin, () -> {
-                    if (buy) {
-                        double cost = price * finalAmt;
-                        double bal = econ.getBalance(player);
-                        if (bal < cost) {
-                            player.sendMessage(Vault.getMessage("commands.stocks.insufficient-funds", "§cYou do not have enough funds (Cost: %cost%).")
-                                    .replace("%cost%", econ.format(cost)));
-                            VaultXVisuals.playFailureSound(player);
-                            return;
-                        }
-
-                        EconomyResponse wRes = econ.withdrawPlayer(player, cost);
-                        if (wRes.transactionSuccess()) {
-                            double newShares = currentShares + finalAmt;
-                            double newPrice = price * (1.0 + 0.0005 * finalAmt);
-
-                            FoliaScheduler.runAsync(plugin, () -> {
-                                fm.updatePlayerStockShares(player.getUniqueId(), finalComm, newShares);
-                                fm.updateCommodityPrice(finalComm, newPrice);
-                                fm.savePlayerTransaction(player.getUniqueId(), "WITHDRAW_STOCK_BUY", "default", cost,
-                                        finalComm.toUpperCase());
-                            });
-
+            net.milkbowl.vault.economy.StockExchangeManager stockManager = Vault.getStockExchangeManager();
+            if (stockManager != null) {
+                java.util.concurrent.CompletableFuture<Boolean> txFuture = buy
+                        ? stockManager.buySharesAsync(player, finalComm, finalAmt)
+                        : stockManager.sellSharesAsync(player, finalComm, finalAmt);
+                txFuture.thenAccept(success -> FoliaScheduler.runEntitySync(plugin, player, () -> {
+                    if (!player.isOnline()) return;
+                    if (Boolean.TRUE.equals(success)) {
+                        if (buy) {
                             player.sendMessage(Vault.getMessage("commands.stocks.buy-success", "§a§l✔ §aSuccessfully purchased %amount% shares of %commodity%!")
                                     .replace("%amount%", String.valueOf(finalAmt))
                                     .replace("%commodity%", finalComm.toUpperCase()));
-                            openStocks(player);
                         } else {
-                            player.sendMessage(Vault.getMessage("commands.stocks.tx-failed", "&cTransaction failed: %error%")
-                                    .replace("%error%", wRes.errorMessage));
-                            VaultXVisuals.playFailureSound(player);
-                        }
-                    } else { // sell
-                        if (currentShares < finalAmt) {
-                            player.sendMessage(Vault.getMessage("commands.stocks.insufficient-shares", "§cYou do not own enough shares (Available: %available%).")
-                                    .replace("%available%", String.valueOf(currentShares)));
-                            VaultXVisuals.playFailureSound(player);
-                            return;
-                        }
-
-                        double payout = price * finalAmt;
-                        EconomyResponse dRes = econ.depositPlayer(player, payout);
-                        if (dRes.transactionSuccess()) {
-                            double newShares = currentShares - finalAmt;
-                            double newPrice = Math.max(1.0, price * (1.0 - 0.0005 * finalAmt));
-
-                            FoliaScheduler.runAsync(plugin, () -> {
-                                fm.updatePlayerStockShares(player.getUniqueId(), finalComm, newShares);
-                                fm.updateCommodityPrice(finalComm, newPrice);
-                                fm.savePlayerTransaction(player.getUniqueId(), "DEPOSIT_STOCK_SELL", "default", payout,
-                                        finalComm.toUpperCase());
-                            });
-
                             player.sendMessage(Vault.getMessage("commands.stocks.sell-success", "§a§l✔ §aSuccessfully sold %amount% shares of %commodity%!")
                                     .replace("%amount%", String.valueOf(finalAmt))
                                     .replace("%commodity%", finalComm.toUpperCase()));
-                            openStocks(player);
-                        } else {
-                            player.sendMessage(Vault.getMessage("commands.stocks.tx-failed", "&cTransaction failed: %error%")
-                                    .replace("%error%", dRes.errorMessage));
-                            VaultXVisuals.playFailureSound(player);
                         }
+                        openStocks(player);
+                    } else {
+                        player.sendMessage(Vault.getMessage(
+                                buy ? "commands.stocks.insufficient-funds" : "commands.stocks.insufficient-shares",
+                                buy ? "§cYou do not have enough funds." : "§cYou do not own enough shares."));
+                        VaultXVisuals.playFailureSound(player);
                     }
-                });
-            });
+                }));
+            }
         } else if (slot >= 28 && slot <= 34) {
             ItemStack clickedItem = event.getCurrentItem();
             if (clickedItem == null || clickedItem.getType() != Material.CHEST)
@@ -262,7 +216,8 @@ public class StocksGUIView {
                 double outstandingShares = fm.getOutstandingBankShares(finalBank);
                 double currentShares = fm.getPlayerStockShares(player.getUniqueId(), "bank:" + finalBank);
 
-                FoliaScheduler.runSync(plugin, () -> {
+                FoliaScheduler.runEntitySync(plugin, player, () -> {
+                    if (!player.isOnline()) return;
                     double bankBal = econ.bankBalance(finalBank).balance;
                     if (bankBal == 0.0 && !econ.bankBalance(finalBank).transactionSuccess()) {
                         bankBal = dbBankBal;

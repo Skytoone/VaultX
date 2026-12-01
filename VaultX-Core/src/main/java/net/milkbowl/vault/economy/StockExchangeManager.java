@@ -154,10 +154,76 @@ public class StockExchangeManager implements VaultStockAPI {
         return failoverManager.getPlayerStockShares(playerUuid, commodityOrBank.toLowerCase());
     }
 
+    public static final double IMPACT_K = 0.0005;
+    public static final double MAX_EXPONENT_PER_TRADE = 1.5; // Caps single-trade price movement (~4.48x max)
+
+    /**
+     * Exact exponential bonding-curve integral for buying {@code shares} at starting price {@code startPrice}:
+     * P(q) = P0 * exp(k * q) -> cost = P0 * (exp(k * N) - 1) / k.
+     * Path-independent: buying N shares then immediately selling N shares can never produce a profit.
+     */
+    public static double calculateBuyCost(double startPrice, double shares) {
+        if (startPrice <= 0.0 || shares <= 0.0 || Double.isNaN(startPrice) || Double.isNaN(shares)
+                || Double.isInfinite(startPrice) || Double.isInfinite(shares)) {
+            return Double.NaN;
+        }
+        double exponent = Math.min(MAX_EXPONENT_PER_TRADE, IMPACT_K * shares);
+        if (exponent < 1e-9) {
+            return startPrice * shares;
+        }
+        // If shares exceed the exponent cap, price excess shares at the capped terminal price
+        double cappedShares = exponent / IMPACT_K;
+        double integralCost = startPrice * Math.expm1(exponent) / IMPACT_K;
+        if (shares > cappedShares) {
+            double terminalPrice = startPrice * Math.exp(exponent);
+            integralCost += (shares - cappedShares) * terminalPrice;
+        }
+        return integralCost;
+    }
+
+    public static double calculateBuyNewPrice(double startPrice, double shares) {
+        double exponent = Math.min(MAX_EXPONENT_PER_TRADE, IMPACT_K * shares);
+        return startPrice * Math.exp(exponent);
+    }
+
+    /**
+     * Exact inverse integral for selling {@code shares} at starting price {@code startPrice}:
+     * payout = P1 * (1 - exp(-k * N)) / k, capped by {@code minPrice} floor.
+     */
+    public static double calculateSellPayout(double startPrice, double shares, double minPrice) {
+        if (startPrice <= 0.0 || shares <= 0.0 || Double.isNaN(startPrice) || Double.isNaN(shares)
+                || Double.isInfinite(startPrice) || Double.isInfinite(shares)) {
+            return Double.NaN;
+        }
+        double safeMin = Math.max(0.01, minPrice);
+        if (startPrice <= safeMin) {
+            return safeMin * shares;
+        }
+        double maxDropExponent = Math.min(MAX_EXPONENT_PER_TRADE, Math.log(startPrice / safeMin));
+        double desiredExponent = IMPACT_K * shares;
+        if (desiredExponent <= maxDropExponent) {
+            if (desiredExponent < 1e-9) {
+                return startPrice * shares;
+            }
+            return startPrice * (-Math.expm1(-desiredExponent)) / IMPACT_K;
+        }
+        double sharesBeforeFloor = maxDropExponent / IMPACT_K;
+        double payoutBeforeFloor = maxDropExponent < 1e-9
+                ? startPrice * sharesBeforeFloor
+                : startPrice * (-Math.expm1(-maxDropExponent)) / IMPACT_K;
+        double remainingShares = Math.max(0.0, shares - sharesBeforeFloor);
+        return payoutBeforeFloor + (remainingShares * safeMin);
+    }
+
+    public static double calculateSellNewPrice(double startPrice, double shares, double minPrice) {
+        double exponent = Math.min(MAX_EXPONENT_PER_TRADE, IMPACT_K * shares);
+        return Math.max(minPrice, startPrice * Math.exp(-exponent));
+    }
+
     @Override
     public CompletableFuture<Boolean> buySharesAsync(Player player, String commodity, double shares) {
         CompletableFuture<Boolean> future = new CompletableFuture<>();
-        if (player == null || commodity == null || Double.isNaN(shares) || Double.isInfinite(shares) || shares <= 0 || failoverManager == null) {
+        if (player == null || commodity == null || !net.milkbowl.vault.util.MoneyMath.isValidPositive(shares) || failoverManager == null) {
             future.complete(false);
             return future;
         }
@@ -176,7 +242,14 @@ public class StockExchangeManager implements VaultStockAPI {
                     future.complete(false);
                     return;
                 }
-                double cost = price * shares;
+                double rawCost = calculateBuyCost(price, shares);
+                double feePercent = Math.max(0.0, plugin.getConfig().getDouble("stocks.trading-fee-percent", 0.5));
+                double cost = net.milkbowl.vault.util.MoneyMath.multiply(rawCost, 1.0 + (feePercent / 100.0));
+                if (!net.milkbowl.vault.util.MoneyMath.isValidPositive(cost)) {
+                    future.complete(false);
+                    return;
+                }
+                double newPrice = calculateBuyNewPrice(price, shares);
                 Economy econ = getEconomy();
                 if (econ == null) {
                     future.complete(false);
@@ -194,7 +267,6 @@ public class StockExchangeManager implements VaultStockAPI {
                                 try {
                                     double currentShares = failoverManager.getPlayerStockShares(player.getUniqueId(), comm);
                                     failoverManager.updatePlayerStockShares(player.getUniqueId(), comm, currentShares + shares);
-                                    double newPrice = price * (1.0 + 0.0005 * shares);
                                     failoverManager.updateCommodityPrice(comm, newPrice);
                                     net.milkbowl.vault.util.FoliaScheduler.runSync(plugin, () -> {
                                         Bukkit.getPluginManager().callEvent(new VaultStockPriceChangeEvent(comm, price, newPrice));
@@ -222,7 +294,7 @@ public class StockExchangeManager implements VaultStockAPI {
     @Override
     public CompletableFuture<Boolean> sellSharesAsync(Player player, String commodity, double shares) {
         CompletableFuture<Boolean> future = new CompletableFuture<>();
-        if (player == null || commodity == null || Double.isNaN(shares) || Double.isInfinite(shares) || shares <= 0 || failoverManager == null) {
+        if (player == null || commodity == null || !net.milkbowl.vault.util.MoneyMath.isValidPositive(shares) || failoverManager == null) {
             future.complete(false);
             return future;
         }
@@ -242,35 +314,50 @@ public class StockExchangeManager implements VaultStockAPI {
                     future.complete(false);
                     return;
                 }
-                double payout = price * shares;
+                double minPrice = MarketPriceEngine.MIN_PRICES.getOrDefault(comm, 1.0);
+                double rawPayout = calculateSellPayout(price, shares, minPrice);
+                double feePercent = Math.max(0.0, plugin.getConfig().getDouble("stocks.trading-fee-percent", 0.5));
+                double payout = net.milkbowl.vault.util.MoneyMath.multiply(rawPayout, Math.max(0.0, 1.0 - (feePercent / 100.0)));
+                double newPrice = calculateSellNewPrice(price, shares, minPrice);
+                if (!net.milkbowl.vault.util.MoneyMath.isValidNonNegative(payout)) {
+                    future.complete(false);
+                    return;
+                }
                 Economy econ = getEconomy();
                 if (econ == null) {
                     future.complete(false);
                     return;
                 }
+                // Deduct shares BEFORE depositing money to prevent duplication if DB fails
+                failoverManager.updatePlayerStockShares(player.getUniqueId(), comm, Math.max(0.0, currentShares - shares));
+                failoverManager.updateCommodityPrice(comm, newPrice);
+
                 net.milkbowl.vault.util.FoliaScheduler.runEntitySync(plugin, player, () -> {
                     try {
                         EconomyResponse dRes = econ.depositPlayer(player, payout);
                         if (dRes.transactionSuccess()) {
-                            net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
-                                try {
-                                    failoverManager.updatePlayerStockShares(player.getUniqueId(), comm, currentShares - shares);
-                                    double minPrice = MarketPriceEngine.MIN_PRICES.getOrDefault(comm, 1.0);
-                                    double newPrice = Math.max(minPrice, price * (1.0 - 0.0005 * shares));
-                                    failoverManager.updateCommodityPrice(comm, newPrice);
-                                    net.milkbowl.vault.util.FoliaScheduler.runSync(plugin, () -> {
-                                        Bukkit.getPluginManager().callEvent(new VaultStockPriceChangeEvent(comm, price, newPrice));
-                                    });
-                                    failoverManager.savePlayerTransaction(player.getUniqueId(), "DEPOSIT_STOCK_SELL", "default", payout, comm.toUpperCase());
-                                    future.complete(true);
-                                } catch (Exception e) {
-                                    future.completeExceptionally(e);
-                                }
+                            net.milkbowl.vault.util.FoliaScheduler.runSync(plugin, () -> {
+                                Bukkit.getPluginManager().callEvent(new VaultStockPriceChangeEvent(comm, price, newPrice));
                             });
+                            net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
+                                failoverManager.savePlayerTransaction(player.getUniqueId(), "DEPOSIT_STOCK_SELL", "default", payout, comm.toUpperCase());
+                            });
+                            future.complete(true);
                         } else {
+                            // Rollback shares and price on deposit failure
+                            net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
+                                double nowShares = failoverManager.getPlayerStockShares(player.getUniqueId(), comm);
+                                failoverManager.updatePlayerStockShares(player.getUniqueId(), comm, nowShares + shares);
+                                failoverManager.updateCommodityPrice(comm, price);
+                            });
                             future.complete(false);
                         }
                     } catch (Exception e) {
+                        net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
+                            double nowShares = failoverManager.getPlayerStockShares(player.getUniqueId(), comm);
+                            failoverManager.updatePlayerStockShares(player.getUniqueId(), comm, nowShares + shares);
+                            failoverManager.updateCommodityPrice(comm, price);
+                        });
                         future.completeExceptionally(e);
                     }
                 });

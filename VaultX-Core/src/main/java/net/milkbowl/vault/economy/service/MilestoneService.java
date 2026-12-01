@@ -59,7 +59,8 @@ public class MilestoneService implements VaultMilestoneAPI {
                                     "&a&l[Achievement] &fPlayer &e%player% &freached milestone &e%name%!")
                             .replace("%player%", player.getName() != null ? player.getName() : "Player")
                             .replace("%name%", m.milestoneId());
-                    Bukkit.broadcastMessage(msg);
+                    final String broadcastMsg = msg;
+                    net.milkbowl.vault.util.FoliaScheduler.runSync(plugin, () -> Bukkit.broadcastMessage(broadcastMsg));
                 }
                 Bukkit.getPluginManager()
                         .callEvent(new VaultMilestoneReachedEvent(player, m.currency(), m.requiredBalance(), ""));
@@ -71,8 +72,7 @@ public class MilestoneService implements VaultMilestoneAPI {
     @Override
     public CompletableFuture<Boolean> hasReachedMilestoneAsync(OfflinePlayer player, String milestoneId) {
         return hasReachedMilestoneAsync(player, milestoneId, p -> {
-            var registry = net.milkbowl.vault.Vault.getServiceRegistry();
-            var econ = (registry != null && !registry.getWrappedEconomies().isEmpty()) ? registry.getWrappedEconomies().get(0) : null;
+            var econ = net.milkbowl.vault.Vault.getPrimaryEconomy();
             return econ != null ? econ.getBalance(p) : 0.0;
         });
     }

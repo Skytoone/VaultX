@@ -110,58 +110,72 @@ public class PluginBootstrap {
             sm.register(net.milkbowl.vault.economy.CurrencyExchangeAPI.class, registry.getExchangeRateManager(), plugin, ServicePriority.Normal);
         }
 
-        var wrappedEconomies = registry.getWrappedEconomies();
-        if (wrappedEconomies != null && !wrappedEconomies.isEmpty()) {
-            OptimizedEconomy primaryEcon = wrappedEconomies.get(0);
+        OptimizedEconomy primaryEcon = Vault.getPrimaryEconomy();
+        if (primaryEcon != null) {
+            ServicePriority priority = primaryEcon.getDelegate() != null ? ServicePriority.Highest : ServicePriority.Normal;
 
             var leaderboardService = new net.milkbowl.vault.economy.service.LeaderboardEconomyService(primaryEcon.getAsyncExecutor());
             registry.setLeaderboardService(leaderboardService);
-            sm.register(net.milkbowl.vault.economy.VaultLeaderboardAPI.class, leaderboardService, plugin, ServicePriority.Normal);
+            sm.register(net.milkbowl.vault.economy.VaultLeaderboardAPI.class, leaderboardService, plugin, priority);
 
             var batchService = new net.milkbowl.vault.economy.service.BatchTransactionService(primaryEcon, primaryEcon.getAsyncExecutor());
             registry.setBatchTransactionService(batchService);
-            sm.register(net.milkbowl.vault.economy.VaultBatchTransactionAPI.class, batchService, plugin, ServicePriority.Normal);
+            sm.register(net.milkbowl.vault.economy.VaultBatchTransactionAPI.class, batchService, plugin, priority);
 
             var asyncService = new net.milkbowl.vault.economy.service.AsyncEconomyService(primaryEcon, primaryEcon.getAsyncExecutor());
             registry.setAsyncEconomyService(asyncService);
-            sm.register(net.milkbowl.vault.economy.VaultAsyncEconomy.class, asyncService, plugin, ServicePriority.Normal);
+            sm.register(net.milkbowl.vault.economy.VaultAsyncEconomy.class, asyncService, plugin, priority);
 
             var inflationService = new net.milkbowl.vault.economy.service.InflationEconomyService(primaryEcon.getWealthTaxManager());
             registry.setInflationEconomyService(inflationService);
-            sm.register(net.milkbowl.vault.economy.VaultInflationAPI.class, inflationService, plugin, ServicePriority.Normal);
+            sm.register(net.milkbowl.vault.economy.VaultInflationAPI.class, inflationService, plugin, priority);
 
             var analyticsService = new net.milkbowl.vault.economy.service.AnalyticsService(primaryEcon.getAsyncExecutor());
             registry.setAnalyticsService(analyticsService);
-            sm.register(net.milkbowl.vault.economy.VaultAnalyticsAPI.class, analyticsService, plugin, ServicePriority.Normal);
+            sm.register(net.milkbowl.vault.economy.VaultAnalyticsAPI.class, analyticsService, plugin, priority);
 
             var auditService = new net.milkbowl.vault.economy.service.AuditService(primaryEcon.getAsyncExecutor());
             registry.setAuditService(auditService);
-            sm.register(net.milkbowl.vault.economy.VaultAuditAPI.class, auditService, plugin, ServicePriority.Normal);
+            sm.register(net.milkbowl.vault.economy.VaultAuditAPI.class, auditService, plugin, priority);
 
-            sm.register(net.milkbowl.vault.economy.VaultFormatAPI.class, primaryEcon.getCurrencyService(), plugin, ServicePriority.Normal);
+            sm.register(net.milkbowl.vault.economy.VaultFormatAPI.class, primaryEcon.getCurrencyService(), plugin, priority);
 
-            sm.register(net.milkbowl.vault.economy.VaultMailboxAPI.class, primaryEcon.getMailboxService(), plugin, ServicePriority.Normal);
-            sm.register(net.milkbowl.vault.economy.VaultBoosterAPI.class, primaryEcon.getBoosterService(), plugin, ServicePriority.Normal);
-            sm.register(net.milkbowl.vault.economy.VaultLockAPI.class, primaryEcon.getEconomyLockService(), plugin, ServicePriority.Normal);
-            sm.register(net.milkbowl.vault.economy.VaultSubscriptionAPI.class, primaryEcon.getSubscriptionService(), plugin, ServicePriority.Normal);
-            sm.register(net.milkbowl.vault.economy.VaultCurrencyRegistry.class, primaryEcon.getCurrencyService(), plugin, ServicePriority.Normal);
-            sm.register(net.milkbowl.vault.economy.VaultCheckAPI.class, primaryEcon.getBankCheckService(), plugin, ServicePriority.Normal);
-            sm.register(net.milkbowl.vault.economy.VaultLoanAPI.class, primaryEcon.getLoanEconomyService(), plugin, ServicePriority.Normal);
-            sm.register(net.milkbowl.vault.economy.VaultMilestoneAPI.class, primaryEcon.getMilestoneService(), plugin, ServicePriority.Normal);
-            sm.register(net.milkbowl.vault.economy.VaultCryptoAPI.class, primaryEcon.getCryptoManager(), plugin, ServicePriority.Normal);
-            sm.register(net.milkbowl.vault.economy.VaultAuctionAPI.class, primaryEcon.getAuctionManager(), plugin, ServicePriority.Normal);
-            sm.register(net.milkbowl.vault.economy.VaultStakingAPI.class, primaryEcon.getStakingManager(), plugin, ServicePriority.Normal);
-            sm.register(net.milkbowl.vault.economy.VaultTaxAPI.class, primaryEcon.getWealthTaxManager(), plugin, ServicePriority.Normal);
-            sm.register(net.milkbowl.vault.economy.VaultCreditAPI.class, primaryEcon.getCreditManager(), plugin, ServicePriority.Normal);
+            sm.register(net.milkbowl.vault.economy.VaultMailboxAPI.class, primaryEcon.getMailboxService(), plugin, priority);
+            sm.register(net.milkbowl.vault.economy.VaultBoosterAPI.class, primaryEcon.getBoosterService(), plugin, priority);
+            sm.register(net.milkbowl.vault.economy.VaultLockAPI.class, primaryEcon.getEconomyLockService(), plugin, priority);
+            sm.register(net.milkbowl.vault.economy.VaultSubscriptionAPI.class, primaryEcon.getSubscriptionService(), plugin, priority);
+            sm.register(net.milkbowl.vault.economy.VaultCurrencyRegistry.class, primaryEcon.getCurrencyService(), plugin, priority);
+            if (primaryEcon.getBankCheckService() != null && Vault.isModuleEnabled("checks")) {
+                sm.register(net.milkbowl.vault.economy.VaultCheckAPI.class, primaryEcon.getBankCheckService(), plugin, priority);
+            }
+            if (primaryEcon.getLoanEconomyService() != null && Vault.isModuleEnabled("loans")) {
+                sm.register(net.milkbowl.vault.economy.VaultLoanAPI.class, primaryEcon.getLoanEconomyService(), plugin, priority);
+            }
+            sm.register(net.milkbowl.vault.economy.VaultMilestoneAPI.class, primaryEcon.getMilestoneService(), plugin, priority);
+            if (registry.getCryptoManager() != null) {
+                sm.register(net.milkbowl.vault.economy.VaultCryptoAPI.class, registry.getCryptoManager(), plugin, priority);
+            }
+            if (registry.getAuctionManager() != null) {
+                sm.register(net.milkbowl.vault.economy.VaultAuctionAPI.class, registry.getAuctionManager(), plugin, priority);
+            }
+            if (registry.getStakingManager() != null) {
+                sm.register(net.milkbowl.vault.economy.VaultStakingAPI.class, registry.getStakingManager(), plugin, priority);
+            }
+            if (primaryEcon.getWealthTaxManager() != null) {
+                sm.register(net.milkbowl.vault.economy.VaultTaxAPI.class, primaryEcon.getWealthTaxManager(), plugin, priority);
+            }
+            if (registry.getCreditManager() != null) {
+                sm.register(net.milkbowl.vault.economy.VaultCreditAPI.class, registry.getCreditManager(), plugin, priority);
+            }
 
-            var adv = primaryEcon.getAdvancedBankingService();
+            var adv = registry.getAdvancedBankingService();
             if (adv != null) {
-                sm.register(net.milkbowl.vault.economy.VaultSnapshotAPI.class, adv, plugin, ServicePriority.Normal);
-                sm.register(net.milkbowl.vault.economy.VaultMultiSigAPI.class, adv, plugin, ServicePriority.Normal);
-                sm.register(net.milkbowl.vault.economy.VaultAMMExchangeAPI.class, adv, plugin, ServicePriority.Normal);
-                sm.register(net.milkbowl.vault.economy.VaultSmartContractAPI.class, adv, plugin, ServicePriority.Normal);
-                sm.register(net.milkbowl.vault.economy.VaultStandingOrderAPI.class, adv, plugin, ServicePriority.Normal);
-                sm.register(net.milkbowl.vault.economy.VaultCashbackLoyaltyAPI.class, adv, plugin, ServicePriority.Normal);
+                sm.register(net.milkbowl.vault.economy.VaultSnapshotAPI.class, adv, plugin, priority);
+                sm.register(net.milkbowl.vault.economy.VaultMultiSigAPI.class, adv, plugin, priority);
+                sm.register(net.milkbowl.vault.economy.VaultAMMExchangeAPI.class, adv, plugin, priority);
+                sm.register(net.milkbowl.vault.economy.VaultSmartContractAPI.class, adv, plugin, priority);
+                sm.register(net.milkbowl.vault.economy.VaultStandingOrderAPI.class, adv, plugin, priority);
+                sm.register(net.milkbowl.vault.economy.VaultCashbackLoyaltyAPI.class, adv, plugin, priority);
             }
         }
     }

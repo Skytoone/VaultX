@@ -82,7 +82,10 @@ public class RedisConnectionManager {
                             @Override
                             public void onMessage(String channel, String message) {
                                 if (channel.equals(syncChannel) && onMessageReceivedCallback != null) {
-                                    onMessageReceivedCallback.accept(encryptor.decrypt(message));
+                                    String decrypted = encryptor.decrypt(message);
+                                    if (decrypted != null) {
+                                        onMessageReceivedCallback.accept(decrypted);
+                                    }
                                 }
                             }
                         };

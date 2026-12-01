@@ -44,8 +44,9 @@ public class EscrowManager implements VaultEscrowAPI {
     }
 
     private Economy getEconomy() {
-        if (!Vault.getWrappedEconomies().isEmpty()) {
-            return Vault.getWrappedEconomies().get(0);
+        Economy primary = Vault.getPrimaryEconomy();
+        if (primary != null) {
+            return primary;
         }
         org.bukkit.plugin.RegisteredServiceProvider<Economy> rsp = Bukkit.getServicesManager().getRegistration(Economy.class);
         return rsp != null ? rsp.getProvider() : null;

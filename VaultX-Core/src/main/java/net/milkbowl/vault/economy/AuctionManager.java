@@ -24,6 +24,7 @@ public class AuctionManager implements Listener, VaultAuctionAPI {
     private final Plugin plugin;
     private final Map<String, VaultAuctionAPI.AuctionListing> activeAuctions = new ConcurrentHashMap<>();
     private final Map<UUID, List<ItemStack>> pendingClaimItems = new ConcurrentHashMap<>();
+    private org.bukkit.scheduler.BukkitTask expirationTask;
 
     public AuctionManager(Plugin plugin) {
         this.plugin = plugin;
@@ -31,7 +32,7 @@ public class AuctionManager implements Listener, VaultAuctionAPI {
             Bukkit.getPluginManager().registerEvents(this, plugin);
             int intervalSec = plugin.getConfig().getInt("auctions.check-interval-seconds", 30);
             long ticks = Math.max(10, intervalSec * 20L);
-            net.milkbowl.vault.util.FoliaScheduler.runTimerAsync(plugin, this::processExpiredAuctions, ticks, ticks);
+            this.expirationTask = net.milkbowl.vault.util.FoliaScheduler.runTimerAsync(plugin, this::processExpiredAuctions, ticks, ticks);
         }
         loadAllFromDb();
     }
@@ -83,52 +84,92 @@ public class AuctionManager implements Listener, VaultAuctionAPI {
         }
     }
 
+    private final java.util.Set<UUID> deliveringPlayers = ConcurrentHashMap.newKeySet();
+
     @EventHandler
     public void onPlayerJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
         UUID uuid = player.getUniqueId();
-        List<ItemStack> items;
+        if (!deliveringPlayers.add(uuid)) {
+            return;
+        }
+        List<ItemStack> memItems;
         synchronized (pendingClaimItems) {
-            items = pendingClaimItems.remove(uuid);
+            memItems = pendingClaimItems.remove(uuid);
+        }
+        if (memItems != null && !memItems.isEmpty()) {
+            deliverAuctionItems(player, uuid, memItems);
+            return;
         }
         LocalFailoverManager failover = LocalFailoverManager.getInstance();
-        if (items == null || items.isEmpty()) {
-            if (failover != null) {
-                Map<UUID, List<ItemStack>> allDbPending = failover.loadAllPendingAuctionItems();
-                if (allDbPending != null && allDbPending.containsKey(uuid)) {
-                    items = allDbPending.get(uuid);
+        if (failover != null && plugin != null) {
+            // Query only this player's pending items asynchronously (never block main thread!)
+            net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
+                try {
+                    List<ItemStack> dbItems = failover.loadPendingAuctionItemsForPlayer(uuid);
+                    if (dbItems != null && !dbItems.isEmpty() && player.isOnline()) {
+                        deliverAuctionItems(player, uuid, dbItems);
+                    } else {
+                        deliveringPlayers.remove(uuid);
+                    }
+                } catch (Exception e) {
+                    deliveringPlayers.remove(uuid);
                 }
-            }
+            });
+        } else {
+            deliveringPlayers.remove(uuid);
         }
-        if (items != null && !items.isEmpty()) {
-            List<ItemStack> deliverItems = items;
-            net.milkbowl.vault.util.FoliaScheduler.runEntitySync(plugin, player, () -> {
+    }
+
+    private void deliverAuctionItems(Player player, UUID uuid, List<ItemStack> deliverItems) {
+        net.milkbowl.vault.util.FoliaScheduler.runEntitySync(plugin, player, () -> {
+            try {
+                if (!player.isOnline()) {
+                    // Player disconnected before delivery: restore in memory so nothing is lost
+                    synchronized (pendingClaimItems) {
+                        pendingClaimItems.computeIfAbsent(uuid, k -> new java.util.concurrent.CopyOnWriteArrayList<>()).addAll(deliverItems);
+                    }
+                    return;
+                }
                 for (ItemStack item : deliverItems) {
-                    Map<Integer, ItemStack> leftover = player.getInventory().addItem(item);
+                    Map<Integer, ItemStack> leftover = player.getInventory().addItem(item.clone());
                     for (ItemStack remaining : leftover.values()) {
                         player.getWorld().dropItemNaturally(player.getLocation(), remaining);
                     }
                 }
-                player.sendMessage("§a§l[Auction] §aYou received §e" + deliverItems.size() + " §aitem(s) from auction claims!");
-            });
-            if (failover != null) {
-                net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
-                    failover.deletePendingAuctionItems(uuid);
-                });
+                player.sendMessage(net.milkbowl.vault.Vault.getMessage("auctions.items-claimed",
+                        "&a&l[Auction] &aYou received &e%count% &aitem(s) from auction claims!")
+                        .replace("%count%", String.valueOf(deliverItems.size())));
+                // Delete from DB ONLY after confirmed delivery to online player
+                LocalFailoverManager failover = LocalFailoverManager.getInstance();
+                if (failover != null) {
+                    net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> failover.deletePendingAuctionItems(uuid));
+                }
+            } finally {
+                deliveringPlayers.remove(uuid);
             }
-        }
+        });
     }
 
     public CompletableFuture<VaultAuctionAPI.AuctionListing> createAuctionAsync(
             OfflinePlayer seller, ItemStack item, String currency, double startingPrice, long durationMinutes, ExecutorService executor) {
         java.util.function.Supplier<VaultAuctionAPI.AuctionListing> supplier = () -> {
-            if (seller == null || item == null || Double.isNaN(startingPrice) || Double.isInfinite(startingPrice) || startingPrice <= 0) return null;
+            long maxMinutes = plugin != null ? plugin.getConfig().getLong("auctions.max-duration-minutes", 10080L) : 10080L;
+            if (maxMinutes <= 0L || maxMinutes > 525_600L) {
+                maxMinutes = 10080L;
+            }
+            if (seller == null || item == null || !net.milkbowl.vault.util.MoneyMath.isValidPositive(startingPrice)
+                    || durationMinutes <= 0L || durationMinutes > maxMinutes) {
+                return null;
+            }
             String auctionId = "auc_" + UUID.randomUUID().toString().substring(0, 8);
             long now = System.currentTimeMillis();
-            long expiresAt = now + (durationMinutes * 60L * 1000L);
+            long durationMs = Math.multiplyExact(durationMinutes, 60_000L);
+            long expiresAt = now + durationMs;
             VaultAuctionAPI.AuctionListing listing = new VaultAuctionAPI.AuctionListing(
-                    auctionId, seller.getUniqueId(), item, currency == null ? "default" : currency,
-                    startingPrice, startingPrice, null, durationMinutes * 60L * 1000L, expiresAt, false
+                    auctionId, seller.getUniqueId(), item.clone(),
+                    (currency == null || currency.trim().isEmpty()) ? "default" : currency.trim().toLowerCase(),
+                    startingPrice, startingPrice, null, durationMs, expiresAt, false
             );
             activeAuctions.put(auctionId, listing);
 
@@ -148,13 +189,16 @@ public class AuctionManager implements Listener, VaultAuctionAPI {
             TriFunction<OfflinePlayer, String, Double, EconomyResponse> depositFunc,
             ExecutorService executor) {
         java.util.function.Supplier<EconomyResponse> supplier = () -> {
-            if (bidder == null || auctionId == null || Double.isNaN(bidAmount) || Double.isInfinite(bidAmount) || bidAmount <= 0) {
+            if (bidder == null || auctionId == null || !net.milkbowl.vault.util.MoneyMath.isValidPositive(bidAmount)) {
                 return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Invalid bidder or auctionId");
             }
             synchronized (activeAuctions) {
                 VaultAuctionAPI.AuctionListing listing = activeAuctions.get(auctionId);
                 if (listing == null || listing.isClosed() || System.currentTimeMillis() > listing.expiresAtMs()) {
                     return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Auction closed or expired");
+                }
+                if (listing.sellerUuid().equals(bidder.getUniqueId())) {
+                    return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "You cannot bid on your own auction");
                 }
                 if (bidAmount <= listing.currentBid()) {
                     return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Bid amount must be higher than current bid");
@@ -197,22 +241,31 @@ public class AuctionManager implements Listener, VaultAuctionAPI {
             if (seller == null || auctionId == null) {
                 return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Invalid arguments");
             }
-            VaultAuctionAPI.AuctionListing listing = activeAuctions.get(auctionId);
-            if (listing == null || !listing.sellerUuid().equals(seller.getUniqueId())) {
-                return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Auction not found or unauthorized");
+            VaultAuctionAPI.AuctionListing removedListing;
+            synchronized (activeAuctions) {
+                VaultAuctionAPI.AuctionListing listing = activeAuctions.get(auctionId);
+                if (listing == null || !listing.sellerUuid().equals(seller.getUniqueId())) {
+                    return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Auction not found or unauthorized");
+                }
+                if (listing.isClosed() || System.currentTimeMillis() >= listing.expiresAtMs()) {
+                    return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Auction is already closed or expired");
+                }
+                if (listing.highestBidderUuid() != null) {
+                    return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Cannot cancel auction with active bids");
+                }
+                removedListing = activeAuctions.remove(auctionId);
+                if (removedListing == null) {
+                    return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Auction already cancelled");
+                }
             }
-            if (listing.highestBidderUuid() != null) {
-                return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Cannot cancel auction with active bids");
-            }
-            activeAuctions.remove(auctionId);
 
             LocalFailoverManager failover = LocalFailoverManager.getInstance();
             if (failover != null) {
                 failover.deleteAuction(auctionId);
             }
 
-            // Return item to seller
-            giveOrDropItem(listing.sellerUuid(), listing.item());
+            // Return item to seller exactly once
+            giveOrDropItem(removedListing.sellerUuid(), removedListing.item());
 
             return new EconomyResponse(0, 0, EconomyResponse.ResponseType.SUCCESS, "Auction cancelled and item returned");
         };
@@ -286,6 +339,15 @@ public class AuctionManager implements Listener, VaultAuctionAPI {
     }
 
     public void saveAllAndClear() {
+        if (expirationTask != null) {
+            try {
+                expirationTask.cancel();
+            } catch (Exception ignored) {}
+            expirationTask = null;
+        }
+        try {
+            org.bukkit.event.HandlerList.unregisterAll(this);
+        } catch (Exception ignored) {}
         LocalFailoverManager failover = LocalFailoverManager.getInstance();
         if (failover != null) {
             for (VaultAuctionAPI.AuctionListing listing : activeAuctions.values()) {
@@ -293,6 +355,7 @@ public class AuctionManager implements Listener, VaultAuctionAPI {
             }
         }
         activeAuctions.clear();
+        pendingClaimItems.clear();
     }
 
     @Override
@@ -301,8 +364,7 @@ public class AuctionManager implements Listener, VaultAuctionAPI {
     }
 
     private MultiCurrencyEconomy getPrimaryEconomy() {
-        var registry = net.milkbowl.vault.Vault.getServiceRegistry();
-        return (registry != null && !registry.getWrappedEconomies().isEmpty()) ? registry.getWrappedEconomies().get(0) : null;
+        return net.milkbowl.vault.Vault.getPrimaryEconomy();
     }
 
     @Override

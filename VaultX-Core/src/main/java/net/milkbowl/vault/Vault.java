@@ -32,12 +32,21 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 public class Vault extends JavaPlugin {
 
+    private static Vault instance;
     private static YamlConfiguration messages;
+    private static YamlConfiguration fallbackMessages;
     private static YamlConfiguration gui;
     private Permission perms;
     private ServicesManager sm;
     private static final ServiceRegistry serviceRegistry = new ServiceRegistry();
     private PluginBootstrap bootstrap;
+
+    public static boolean isModuleEnabled(String moduleName) {
+        if (moduleName == null || instance == null || instance.getConfig() == null) {
+            return true;
+        }
+        return instance.getConfig().getBoolean("modules." + moduleName.toLowerCase(), true);
+    }
 
     public static ServiceRegistry getServiceRegistry() {
         return serviceRegistry;
@@ -123,9 +132,29 @@ public class Vault extends JavaPlugin {
         return serviceRegistry.getBatchTransactionService();
     }
 
-    private static OptimizedEconomy getPrimaryEconomy() {
+    public static OptimizedEconomy getPrimaryEconomy() {
+        try {
+            if (Bukkit.getServer() != null && Bukkit.getServicesManager() != null) {
+                RegisteredServiceProvider<Economy> rsp = Bukkit.getServicesManager().getRegistration(Economy.class);
+                if (rsp != null && rsp.getProvider() instanceof OptimizedEconomy opt) {
+                    return opt;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
         java.util.List<OptimizedEconomy> economies = serviceRegistry.getWrappedEconomies();
-        return (economies != null && !economies.isEmpty()) ? economies.get(0) : null;
+        if (economies == null || economies.isEmpty()) {
+            return null;
+        }
+        synchronized (economies) {
+            for (int i = economies.size() - 1; i >= 0; i--) {
+                OptimizedEconomy econ = economies.get(i);
+                if (econ != null && econ.getDelegate() != null) {
+                    return econ;
+                }
+            }
+            return economies.get(0);
+        }
     }
 
     public static net.milkbowl.vault.economy.VaultFormatAPI getFormatAPI() {
@@ -169,8 +198,7 @@ public class Vault extends JavaPlugin {
     }
 
     public static net.milkbowl.vault.economy.VaultSnapshotAPI getSnapshotAPI() {
-        OptimizedEconomy primary = getPrimaryEconomy();
-        return primary != null ? primary.getAdvancedBankingService() : null;
+        return serviceRegistry.getAdvancedBankingService();
     }
 
     public static net.milkbowl.vault.economy.VaultAuditAPI getAuditAPI() {
@@ -178,48 +206,39 @@ public class Vault extends JavaPlugin {
     }
 
     public static net.milkbowl.vault.economy.CryptoManager getCryptoManager() {
-        OptimizedEconomy primary = getPrimaryEconomy();
-        return primary != null ? primary.getCryptoManager() : null;
+        return serviceRegistry.getCryptoManager();
     }
 
     public static net.milkbowl.vault.economy.AuctionManager getAuctionManager() {
-        OptimizedEconomy primary = getPrimaryEconomy();
-        return primary != null ? primary.getAuctionManager() : null;
+        return serviceRegistry.getAuctionManager();
     }
 
     public static net.milkbowl.vault.economy.StakingManager getStakingManager() {
-        OptimizedEconomy primary = getPrimaryEconomy();
-        return primary != null ? primary.getStakingManager() : null;
+        return serviceRegistry.getStakingManager();
     }
 
     public static net.milkbowl.vault.economy.CreditManager getCreditManager() {
-        OptimizedEconomy primary = getPrimaryEconomy();
-        return primary != null ? primary.getCreditManager() : null;
+        return serviceRegistry.getCreditManager();
     }
 
     public static net.milkbowl.vault.economy.VaultMultiSigAPI getMultiSigAPI() {
-        OptimizedEconomy primary = getPrimaryEconomy();
-        return primary != null ? primary.getAdvancedBankingService() : null;
+        return serviceRegistry.getAdvancedBankingService();
     }
 
     public static net.milkbowl.vault.economy.VaultAMMExchangeAPI getAMMExchangeAPI() {
-        OptimizedEconomy primary = getPrimaryEconomy();
-        return primary != null ? primary.getAdvancedBankingService() : null;
+        return serviceRegistry.getAdvancedBankingService();
     }
 
     public static net.milkbowl.vault.economy.VaultSmartContractAPI getSmartContractAPI() {
-        OptimizedEconomy primary = getPrimaryEconomy();
-        return primary != null ? primary.getAdvancedBankingService() : null;
+        return serviceRegistry.getAdvancedBankingService();
     }
 
     public static net.milkbowl.vault.economy.VaultStandingOrderAPI getStandingOrderAPI() {
-        OptimizedEconomy primary = getPrimaryEconomy();
-        return primary != null ? primary.getAdvancedBankingService() : null;
+        return serviceRegistry.getAdvancedBankingService();
     }
 
     public static net.milkbowl.vault.economy.VaultCashbackLoyaltyAPI getCashbackLoyaltyAPI() {
-        OptimizedEconomy primary = getPrimaryEconomy();
-        return primary != null ? primary.getAdvancedBankingService() : null;
+        return serviceRegistry.getAdvancedBankingService();
     }
 
     @Override
@@ -227,11 +246,14 @@ public class Vault extends JavaPlugin {
         org.bukkit.event.HandlerList.unregisterAll(this);
         serviceRegistry.shutdownAll(this);
         messages = null;
+        fallbackMessages = null;
         gui = null;
+        instance = null;
     }
 
     @Override
     public void onEnable() {
+        instance = this;
         bootstrap = new PluginBootstrap(this);
         bootstrap.initializeConfig();
 
@@ -241,27 +263,63 @@ public class Vault extends JavaPlugin {
 
         bootstrap.checkUpdates();
 
-        // Initialize Failover Manager & baseline managers
+        // Initialize Failover Manager & module-gated managers
         serviceRegistry.setFailoverManager(new net.milkbowl.vault.redis.LocalFailoverManager(this));
-        serviceRegistry.setEscrowManager(new net.milkbowl.vault.redis.EscrowManager(this));
-        serviceRegistry.setExchangeRateManager(new net.milkbowl.vault.economy.ExchangeRateManager(this));
-
-        serviceRegistry.setCentralBankManager(
-                new net.milkbowl.vault.economy.CentralBankManager(this, serviceRegistry.getExchangeRateManager()));
-        serviceRegistry.setMailboxManager(new net.milkbowl.vault.economy.MailboxManager(this));
-        serviceRegistry.setVaultXGUI(new net.milkbowl.vault.util.VaultXGUI(this));
-
-        if (getConfig().getBoolean("stocks.enabled", true)) {
+        if (isModuleEnabled("escrow")) {
+            serviceRegistry.setEscrowManager(new net.milkbowl.vault.redis.EscrowManager(this));
+        }
+        if (isModuleEnabled("exchange")) {
+            serviceRegistry.setExchangeRateManager(new net.milkbowl.vault.economy.ExchangeRateManager(this));
+        }
+        if (isModuleEnabled("banks")) {
+            serviceRegistry.setCentralBankManager(
+                    new net.milkbowl.vault.economy.CentralBankManager(this, serviceRegistry.getExchangeRateManager()));
+        }
+        if (isModuleEnabled("mailbox")) {
+            serviceRegistry.setMailboxManager(new net.milkbowl.vault.economy.MailboxManager(this));
+        }
+        if (isModuleEnabled("gui")) {
+            serviceRegistry.setVaultXGUI(new net.milkbowl.vault.util.VaultXGUI(this));
+        }
+        if (isModuleEnabled("stocks") && getConfig().getBoolean("stocks.enabled", true)) {
             serviceRegistry.setStockExchangeManager(new net.milkbowl.vault.economy.StockExchangeManager(this));
         }
-        serviceRegistry.setLoanManager(new net.milkbowl.vault.economy.LoanManager(this));
-        serviceRegistry.setSubscriptionManager(new net.milkbowl.vault.economy.SubscriptionManager(this));
-        serviceRegistry.setDynamicPricingManager(new net.milkbowl.vault.economy.DynamicPricingManager(this));
-        serviceRegistry.setDiscordManager(new net.milkbowl.vault.discord.DiscordManager(this));
-        serviceRegistry.setTownyLandsFactionsHook(new net.milkbowl.vault.integration.TownyLandsFactionsHook(this));
-        serviceRegistry.setBlackMarketManager(new net.milkbowl.vault.economy.BlackMarketManager(this));
+        if (isModuleEnabled("loans") && getConfig().getBoolean("loans.enabled", true)) {
+            serviceRegistry.setLoanManager(new net.milkbowl.vault.economy.LoanManager(this));
+        }
+        if (isModuleEnabled("subscriptions")) {
+            serviceRegistry.setSubscriptionManager(new net.milkbowl.vault.economy.SubscriptionManager(this));
+        }
+        if (isModuleEnabled("dynamic-pricing") && getConfig().getBoolean("dynamic-pricing.enabled", true)) {
+            serviceRegistry.setDynamicPricingManager(new net.milkbowl.vault.economy.DynamicPricingManager(this));
+        }
+        if (isModuleEnabled("discord") && getConfig().getBoolean("discord.enabled", true)) {
+            serviceRegistry.setDiscordManager(new net.milkbowl.vault.discord.DiscordManager(this));
+        }
+        if (isModuleEnabled("towny-hooks") && getConfig().getBoolean("towns-lands-factions.enabled", true)) {
+            serviceRegistry.setTownyLandsFactionsHook(new net.milkbowl.vault.integration.TownyLandsFactionsHook(this));
+        }
+        if (isModuleEnabled("blackmarket") && getConfig().getBoolean("blackmarket.enabled", true)) {
+            serviceRegistry.setBlackMarketManager(new net.milkbowl.vault.economy.BlackMarketManager(this));
+        }
 
-        bootstrap.registerServices(serviceRegistry);
+        // Initialize shared singleton managers (never duplicated per wrapped economy)
+        if (isModuleEnabled("crypto") && getConfig().getBoolean("crypto.enabled", true)) {
+            serviceRegistry.setCryptoManager(new net.milkbowl.vault.economy.CryptoManager(this));
+        }
+        if (isModuleEnabled("auctions") && getConfig().getBoolean("auctions.enabled", true)) {
+            serviceRegistry.setAuctionManager(new net.milkbowl.vault.economy.AuctionManager(this));
+        }
+        if (isModuleEnabled("staking")) {
+            serviceRegistry.setStakingManager(new net.milkbowl.vault.economy.StakingManager(this));
+        }
+        if (isModuleEnabled("credit")) {
+            serviceRegistry.setCreditManager(new net.milkbowl.vault.economy.CreditManager(this));
+        }
+        if (isModuleEnabled("enterprise")) {
+            serviceRegistry.setAdvancedBankingService(
+                    new net.milkbowl.vault.economy.service.AdvancedBankingService(this, serviceRegistry.getSharedAsyncExecutor()));
+        }
 
         // Schedule Hourly Analytics Aggregation Task
         net.milkbowl.vault.util.FoliaScheduler.runTimerAsync(this, () -> {
@@ -301,10 +359,12 @@ public class Vault extends JavaPlugin {
         net.milkbowl.vault.util.UUIDCache.init(this, uuidCacheEnabled);
 
         // Initialize Bank Backup Manager
-        boolean backupEnabled = getConfig().getBoolean("banks.backup.enabled", true);
-        int backupInterval = getConfig().getInt("banks.backup.interval-minutes", 30);
-        serviceRegistry.setBankBackupManager(
-                new net.milkbowl.vault.economy.BankBackupManager(this, backupEnabled, backupInterval));
+        if (isModuleEnabled("banks")) {
+            boolean backupEnabled = getConfig().getBoolean("banks.backup.enabled", true);
+            int backupInterval = getConfig().getInt("banks.backup.interval-minutes", 30);
+            serviceRegistry.setBankBackupManager(
+                    new net.milkbowl.vault.economy.BankBackupManager(this, backupEnabled, backupInterval));
+        }
 
         // Inject Modern Economy Interceptor Engine
         registerEconomyInterceptor();
@@ -313,15 +373,18 @@ public class Vault extends JavaPlugin {
         serviceRegistry.setFirewall(new net.milkbowl.vault.security.TransactionFirewall(this));
 
         // Initialize Paydays
-        if (getConfig().getBoolean("paydays.enabled", true)) {
+        if (isModuleEnabled("paydays") && getConfig().getBoolean("paydays.enabled", true)) {
             serviceRegistry.setPaydayManager(new net.milkbowl.vault.economy.PaydayManager(this));
         }
 
         // Register Physical Economy ATM & Check Listener
-        getServer().getPluginManager().registerEvents(new net.milkbowl.vault.listener.PhysicalEconomyListener(this),
-                this);
+        if (isModuleEnabled("checks") || isModuleEnabled("gui")) {
+            getServer().getPluginManager().registerEvents(new net.milkbowl.vault.listener.PhysicalEconomyListener(this),
+                    this);
+        }
 
-        // Register Modern VaultX APIs in Bukkit ServicesManager
+        // Register Modern VaultX APIs in Bukkit ServicesManager (after economy interceptor & firewall are initialized)
+        bootstrap.registerServices(serviceRegistry);
         if (serviceRegistry.getEscrowManager() != null) {
             getServer().getServicesManager().register(net.milkbowl.vault.economy.VaultEscrowAPI.class,
                     serviceRegistry.getEscrowManager(), this, org.bukkit.plugin.ServicePriority.Highest);
@@ -539,6 +602,10 @@ public class Vault extends JavaPlugin {
             sm.register(net.milkbowl.vault.economy.VaultTaxAPI.class, wrapped.getWealthTaxManager(), this, priority);
         if (wrapped.getCreditManager() != null)
             sm.register(net.milkbowl.vault.economy.VaultCreditAPI.class, wrapped.getCreditManager(), this, priority);
+
+        if (delegate != null && bootstrap != null) {
+            bootstrap.registerServices(serviceRegistry);
+        }
     }
 
     private void wrapAndRegisterEconomyFallback() {
@@ -559,17 +626,43 @@ public class Vault extends JavaPlugin {
     }
 
     private void loadMessagesConfig() {
-        File file = new File(getDataFolder(), "messages.yml");
-        if (file.exists()) {
-            try {
-                net.milkbowl.vault.util.ConfigUpdater.updateConfig(file, getResource("messages.yml"));
-            } catch (Exception e) {
-                getLogger().warning("Could not auto-update messages.yml: " + e.getMessage());
-            }
-        } else {
-            saveResource("messages.yml", false);
+        // Extract bundled language files (en, fr) into plugins/Vault/lang/
+        File langDir = new File(getDataFolder(), "lang");
+        if (!langDir.exists()) {
+            langDir.mkdirs();
         }
-        messages = YamlConfiguration.loadConfiguration(file);
+        for (String code : new String[]{"en", "fr"}) {
+            String resPath = "lang/messages_" + code + ".yml";
+            File langFile = new File(getDataFolder(), resPath);
+            if (!langFile.exists() && getResource(resPath) != null) {
+                saveResource(resPath, false);
+            } else if (langFile.exists() && getResource(resPath) != null) {
+                try {
+                    net.milkbowl.vault.util.ConfigUpdater.updateConfig(langFile, getResource(resPath));
+                } catch (Exception e) {
+                    getLogger().warning("Could not auto-update " + resPath + ": " + e.getMessage());
+                }
+            }
+        }
+
+        File enFile = new File(getDataFolder(), "lang/messages_en.yml");
+        fallbackMessages = enFile.exists() ? YamlConfiguration.loadConfiguration(enFile) : new YamlConfiguration();
+
+        String lang = getConfig().getString("settings.language", "en").toLowerCase().trim();
+        File selectedLangFile = new File(getDataFolder(), "lang/messages_" + lang + ".yml");
+        if (selectedLangFile.exists()) {
+            messages = YamlConfiguration.loadConfiguration(selectedLangFile);
+            getLogger().info("[VaultX] Loaded language file: lang/messages_" + lang + ".yml");
+        } else {
+            messages = fallbackMessages;
+            getLogger().warning("[VaultX] Language file lang/messages_" + lang + ".yml not found, falling back to lang/messages_en.yml.");
+        }
+
+        // Notify admins upgrading from older versions if a legacy root messages.yml still exists
+        File legacyFile = new File(getDataFolder(), "messages.yml");
+        if (legacyFile.exists()) {
+            getLogger().info("[VaultX] Legacy messages.yml detected: translations are now managed in plugins/Vault/lang/ (settings.language: " + lang + ").");
+        }
     }
 
     private void loadGuiConfig() {
@@ -591,14 +684,11 @@ public class Vault extends JavaPlugin {
     }
 
     public static String getMessage(String path, String def) {
-        if (messages == null) {
-            return ChatColor.translateAlternateColorCodes('&', def);
+        String val = (messages != null) ? messages.getString(path) : null;
+        if (val == null && fallbackMessages != null) {
+            val = fallbackMessages.getString(path);
         }
-        String val = messages.getString(path);
-        if (val == null) {
-            return ChatColor.translateAlternateColorCodes('&', def);
-        }
-        return ChatColor.translateAlternateColorCodes('&', val);
+        return net.milkbowl.vault.util.TextFormatter.format(val != null ? val : def);
     }
 
     public static double getDynamicTaxPercent(String taxKey, double fallback) {

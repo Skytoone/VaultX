@@ -17,11 +17,19 @@ public class VaultCryptoMineEvent extends Event {
     private final double difficulty;
 
     public VaultCryptoMineEvent(OfflinePlayer player, String tokenSymbol, double minedAmount, double difficulty) {
-        super(true); // Asynchronous
+        super(isAsyncCurrentThread());
         this.player = player;
         this.tokenSymbol = tokenSymbol;
         this.minedAmount = minedAmount;
         this.difficulty = difficulty;
+    }
+
+    private static boolean isAsyncCurrentThread() {
+        try {
+            return !org.bukkit.Bukkit.isPrimaryThread();
+        } catch (Throwable ignored) {
+            return true;
+        }
     }
 
     public OfflinePlayer getPlayer() {

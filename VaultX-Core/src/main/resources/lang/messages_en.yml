@@ -1,6 +1,6 @@
 # =======================================================
-# VaultX - Messages Configuration
-# Color codes (&) are fully supported.
+# VaultX - Messages Configuration (English)
+# Supports legacy (&), Hex RGB (&#RRGGBB / <#RRGGBB>) & MiniMessage (Paper).
 # =======================================================
 
 prefix: "&d&l[VaultX] &r"
@@ -13,6 +13,7 @@ general:
   economy-not-found: "&cNo economy provider is registered!"
   player-not-found: "&cPlayer not found."
   currency-not-supported: "&cThis currency is not supported."
+  module-disabled: "&cThis module (&e%module%&c) is disabled in config.yml."
   unknown-error: "&cAn error occurred: %error%"
 
 commands:
@@ -50,7 +51,7 @@ commands:
     fetching: "&eFetching your pending messages..."
     title-mailbox: "&d&lMailbox"
     title-subtitle: "&fYou have &e%count% &fpending payment(s)!"
-    chat-header: "§d§l📬 Economic Mailbox 📬"
+    chat-header: "§d§l✉ Economic Mailbox ✉"
     chat-offline: "§7You were offline during some transactions."
     chat-pending: "§fYou have §e%count% §funclaimed transaction(s)."
     chat-info: "§fType §e/vx mailbox §fto open your mailbox and claim your funds!"
@@ -135,6 +136,17 @@ commands:
       bank-not-found: "&cShared bank account '%bank%' does not exist."
       insufficient-funds: "&cThe Public Treasury does not have enough funds (%amount% available)."
       success: "&a&l✔ &aSubvention of &e%amount% &agranted to bank &e%bank%&a."
+    export:
+      usage: "&cUsage: /vaultx admin export <transactions|audits> [player|all] [csv|json]"
+      started: "&e&l[VaultX Export] &eExporting data..."
+      success: "&a&l✔ [VaultX Export] &aExported &e%count% &arecords to &f%file%"
+      empty: "&e&l[VaultX Export] &cNo data found to export."
+      failed: "&c&l❌ [VaultX Export] &cExport failed: %error%"
+  migrate:
+    usage: "&cUsage: /vaultx migrate <sqlite-to-mysql|sqlite-to-postgres|essentials|playerpoints> [currency]"
+    started: "&e&l[VaultX Migration] &eStarting migration &f%type%&e in the background..."
+    completed: "&a&l✔ [VaultX Migration] &aMigration &e%type% &acomplete! (&f%count% &arecords migrated in &f%ms%ms&a)"
+    failed: "&c&l❌ [VaultX Migration] &cMigration failed: %error%"
   escrow:
     manager-uninitialized: "&c&l[VaultX] &cEscrow manager is not initialized."
     usage: "&cUsage: /vaultx escrow [start/release/refund/list] ..."
@@ -251,7 +263,7 @@ commands:
     created-suspended: "&e&l[Subscription] &cSubscription #%id% created to %target% but immediately suspended due to insufficient balance."
     created-success: "&a&l✔ &aSubscription #%id% successfully created to %target% for %amount% every %hours% hour(s)."
     list-empty: "&e&l[Subscription] &7You have no active or suspended subscriptions."
-    list-header: "&d&l📬 Your Recurring Subscriptions 📬"
+    list-header: "&d&l✉ Your Recurring Subscriptions ✉"
     list-entry: "&8- &fID: &e%id% &8| &fTarget: &b%target% &8| &fAmount: &7%amount% &8| &fFreq: &7%hours%h &8| Status: %color%%status%"
     cancel-usage: "&cUsage: /subscribe cancel <id>"
     not-found: "&cSubscription not found."
@@ -368,7 +380,7 @@ subscriptions:
   payment-received: "&a&l[Subscription] &aYou received a subscription payment of &e%amount% &afrom &f%subscriber%&a."
 
 forex:
-  broadcast-prefix: "&6&l[VaultX Forex] &e📢 MARKET EVENT: "
+  broadcast-prefix: "&6&l[VaultX Forex] &e⚡ MARKET EVENT: "
   event:
     boom-1: "Economic boom on %currency% (+%change%%)!"
     boom-2: "Exchange rates soaring on %currency% (+%change%%)!"
@@ -392,15 +404,24 @@ stocks:
     generic-down: "The rate of %s is down by %.1f%%!"
 
 checks:
+  item-title: "&6&lEconomic Check"
+  item-lore-value: "&7Value: &e%amount%"
+  item-lore-signer: "&7Signed by: &f%signer%"
+  item-lore-network: "&7Network: &d&lVaultX Verified Check"
   already-processing: "&cThis check is already being processed."
   invalid-or-claimed: "&cThis check is no longer valid or has already been claimed."
   claim-success: "&a&l✔ &aYou claimed a check of &e%amount%&a!"
 
 atm:
   created: "&a&l✔ &aAutomatic Teller Machine (ATM) successfully created."
+  sign-line-0: "&6&l[VaultX ATM]"
+  sign-line-1: "&7Right-click"
+  sign-line-2: "&7to open"
+  sign-line-3: "&7the menu"
 
 atms:
-  fee-deducted: "&cATM fee deducted: %fee%"
+  insufficient-fee: "&cYou do not have enough funds to pay the ATM fee of &e%fee%&c."
+  fee-deducted: "&7An ATM transaction fee of &e%fee% &7was deducted."
 
 escrow:
   disabled: "&cEscrow transactions are currently disabled."
@@ -442,9 +463,9 @@ discord:
   already-linked: "&a&l[Discord] &fYour Minecraft account is already linked to Discord tag: &e%tag%&f."
   link-success: "&a&l[Discord] &fAccount successfully linked with Discord user &e%tag%&a!"
   not-linked: "&cYour account is not linked to Discord yet. Use /vx discord link."
-  webhook-mailbox: "📥 **Offline Payment Received**\nUser **%receiver%** received **%amount%** from **%sender%**!"
-  webhook-payday: "💰 **Payday Payout**\nUser **%player%** received salary of **%amount%** (Group: %group%)!"
-  webhook-stocks: "📈 **Stock Market News**\nCommodity **%stock%** price shifted to **%price%** (%change%)!"
+  webhook-mailbox: ":inbox_tray: **Offline Payment Received**\nUser **%receiver%** received **%amount%** from **%sender%**!"
+  webhook-payday: ":moneybag: **Payday Payout**\nUser **%player%** received salary of **%amount%** (Group: %group%)!"
+  webhook-stocks: ":chart_with_upwards_trend: **Stock Market News**\nCommodity **%stock%** price shifted to **%price%** (%change%)!"
 
 # =======================================================
 # Towny / Lands / Factions Integration Messages
@@ -463,8 +484,18 @@ blackmarket:
   disabled: "&cThe Black Market is currently disabled on this server."
   dirty-balance: "&c&l[Dirty Money] &fYou currently hold &c%amount% &fof dirty money."
   launder-success: "&a&l✔ [Black Market] &aSuccessfully laundered &c%dirty% &aof dirty money! Deposited &a%clean% &aclean cash into your account (Fee: &e%fee%&a)."
-  launder-seized: "&c&l🚨 [POLICE RAID] &cPolice intercepted your transaction! &c%seized% &cof dirty money was confiscated!"
+  launder-seized: "&c&l⚠ [POLICE RAID] &cPolice intercepted your transaction! &c%seized% &cof dirty money was confiscated!"
   give-success: "&a&l[Black Market] &fGave &c%amount% &fof dirty money to &e%player%&f."
   take-success: "&a&l[Black Market] &fRemoved &c%amount% &fof dirty money from &e%player%&f."
   insufficient-dirty: "&cYou do not have enough dirty money to launder that amount!"
   max-limit: "&cThe maximum amount you can launder per transaction is %amount%."
+
+auctions:
+  items-claimed: "&a&l[Auction] &aYou received &e%count% &aitem(s) from auction claims!"
+
+gui:
+  previous-page: "&e◀ Previous Page"
+  next-page: "&eNext Page ▶"
+  page-indicator: "&7Page &f%page%&7/&f%max%"
+  back: "&cBack"
+  back-lore: "&7Return to the dashboard"

@@ -1,5 +1,7 @@
 # ⚡ VaultX & VaultX-API
 
+> **Requirements:** **Java 21+** for the server plugin (`VaultX-Core`, Java 21 Virtual Threads). **`VaultX-API`** is compiled for **Java 17+** so Java 17 plugins can integrate cleanly. Compatible with **Spigot**, **Paper**, **Purpur**, and **Folia** (`1.8.8` – `1.21+`) as a drop-in replacement for Vault.
+
 ## 🌟 Core Features
 
 - **⚡ Virtual Threading & O(1) Memory Caching**: Zero main-thread blocking, powered by Java 21 Virtual Threads and instant RAM cache.
@@ -150,21 +152,24 @@ public class QuickHookExample {
 ### 4. Enterprise Multi-Sig, Smart Contracts & Standing Orders
 
 ```java
-import net.milkbowl.vault.Vault;
-import net.milkbowl.vault.economy.VaultMultiSigAPI;
-import net.milkbowl.vault.economy.VaultSmartContractAPI;
-import net.milkbowl.vault.economy.VaultStandingOrderAPI;
+import fr.skynex.vaultx.util.VaultXHook;
 
 // 1. Create a Multi-Sig Guild Account requiring 2 signatures
-Vault.getMultiSigAPI().createAccountAsync("Guild Vault", "dollars", membersList, 2)
-    .thenAccept(result -> System.out.println("Guild Account Created: " + result.txId));
+VaultXHook.getMultiSigAPI().ifPresent(api ->
+    api.createAccountAsync("Guild Vault", "dollars", membersList, 2)
+        .thenAccept(result -> System.out.println("Guild Account Created: " + result.txId))
+);
 
 // 2. Create a Bounty Smart Contract
-Vault.getSmartContractAPI().createBountyContractAsync(killerPlayer, targetPlayer, 50000.0, "dollars", 86400)
-    .thenAccept(result -> System.out.println("Bounty Created: " + result.contractId));
+VaultXHook.getSmartContractAPI().ifPresent(api ->
+    api.createBountyContractAsync(killerPlayer, targetPlayer, 50000.0, "dollars", 86400)
+        .thenAccept(result -> System.out.println("Bounty Created: " + result.contractId))
+);
 
 // 3. Schedule automated weekly land rent standing order
-Vault.getStandingOrderAPI().createOrderAsync(tenantPlayer, landlordPlayer, 500.0, "dollars", 604800);
+VaultXHook.getStandingOrderAPI().ifPresent(api ->
+    api.createOrderAsync(tenantPlayer, landlordPlayer, 500.0, "dollars", 604800)
+);
 ```
 
 ### 5. Dynamic Programmatic Currency Registration (`VaultCurrencyRegistry`)
@@ -632,6 +637,8 @@ VaultX automatically registers official Placeholders when `PlaceholderAPI` is in
 | :--- | :--- | :--- | :--- |
 | `/vaultx` | Main plugin command & admin controls | `vault.use` | `/vx` |
 | `/vaultx admin snapshot <create\|list\|rollback\|delete>` | Atomic snapshots & 1-click economy rollbacks | `vault.admin` | `/vx admin snapshot` |
+| `/vaultx admin export <transactions\|audits> [player\|all] [csv\|json]` | Export transaction/security logs to CSV or JSON | `vault.admin` | `/vx admin export` |
+| `/vaultx migrate <sqlite-to-mysql\|sqlite-to-postgres\|essentials\|playerpoints>` | Built-in economy & database migration assistant | `vault.admin` | `/vx import` |
 | `/money` | View your balances across currencies | `vault.command.money` | `/balance`, `/bal` |
 | `/pay <player> <amount> [currency]` | Pay money to another player | `vault.command.pay` | None |
 | `/baltop [currency]` | View global wealth leaderboard | `vault.top` | `/moneytop` |

@@ -20,12 +20,18 @@ public class UpdateChecker {
 
     public void getVersion(final Consumer<String> consumer) {
         net.milkbowl.vault.util.FoliaScheduler.runAsync(this.plugin, () -> {
-            try (InputStream inputStream = URI
-                    .create("https://api.spigotmc.org/legacy/update.php?resource=" + this.resourceId).toURL()
-                    .openStream();
-                    Scanner scanner = new Scanner(inputStream)) {
-                if (scanner.hasNext()) {
-                    consumer.accept(scanner.next());
+            try {
+                java.net.URLConnection conn = URI
+                        .create("https://api.spigotmc.org/legacy/update.php?resource=" + this.resourceId)
+                        .toURL()
+                        .openConnection();
+                conn.setConnectTimeout(5000);
+                conn.setReadTimeout(5000);
+                try (InputStream inputStream = conn.getInputStream();
+                        Scanner scanner = new Scanner(inputStream)) {
+                    if (scanner.hasNext()) {
+                        consumer.accept(scanner.next());
+                    }
                 }
             } catch (IOException exception) {
                 plugin.getLogger().warning("Could not check for updates: " + exception.getMessage());

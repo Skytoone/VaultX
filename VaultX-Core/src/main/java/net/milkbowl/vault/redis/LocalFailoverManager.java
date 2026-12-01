@@ -182,6 +182,10 @@ public class LocalFailoverManager {
         return storageRepository.getStakingAuctionRepository();
     }
 
+    public net.milkbowl.vault.persistence.repository.EnterpriseBankingRepository getEnterpriseBankingRepository() {
+        return storageRepository.getEnterpriseBankingRepository();
+    }
+
     public void close() {
         if (instance == this) {
             instance = null;
@@ -273,6 +277,10 @@ public class LocalFailoverManager {
 
     public List<PlayerTransactionRecord> getPlayerTransactions(UUID uuid, int page, int pageSize) {
         return getAuditRepository().getPlayerTransactions(uuid, page, pageSize);
+    }
+
+    public List<PlayerTransactionRecord> getAllPlayerTransactions(int limit) {
+        return getAuditRepository().getAllPlayerTransactions(limit);
     }
 
     public double getTotalMoneySupply(String currency) {
@@ -374,6 +382,10 @@ public class LocalFailoverManager {
 
     public void updateCheckStatus(String id, String status) {
         storageRepository.updateCheckStatus(id, status);
+    }
+
+    public boolean claimCheckAtomic(String id) {
+        return storageRepository.claimCheckAtomic(id);
     }
 
     public double getPlayerStockShares(UUID uuid, String commodity) {
@@ -618,6 +630,10 @@ public class LocalFailoverManager {
 
     public Map<UUID, List<ItemStack>> loadAllPendingAuctionItems() {
         return getStakingAuctionRepository().loadAllPendingAuctionItems();
+    }
+
+    public List<ItemStack> loadPendingAuctionItemsForPlayer(UUID uuid) {
+        return getStakingAuctionRepository().loadPendingAuctionItemsForPlayer(uuid);
     }
 
     public void deletePendingAuctionItems(UUID uuid) {

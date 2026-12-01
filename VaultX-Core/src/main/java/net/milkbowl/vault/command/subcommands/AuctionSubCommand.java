@@ -6,14 +6,18 @@ import net.milkbowl.vault.command.VaultXCommand;
 import net.milkbowl.vault.economy.Economy;
 import net.milkbowl.vault.economy.EconomyResponse;
 import net.milkbowl.vault.economy.MultiCurrencyEconomy;
+import net.milkbowl.vault.util.FoliaScheduler;
 import org.bukkit.Material;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ForkJoinPool;
+import java.util.stream.Collectors;
 
 public class AuctionSubCommand implements SubCommand {
 
@@ -41,11 +45,11 @@ public class AuctionSubCommand implements SubCommand {
     @Override
     public boolean execute(CommandSender sender, String label, String[] args) {
         if (Vault.getAuctionManager() == null) {
-            sender.sendMessage("§cAuction feature is not initialized.");
+            sender.sendMessage(parent.getMsg("commands.auction.disabled", "§cAuction feature is not initialized."));
             return true;
         }
         if (args.length < 2) {
-            sender.sendMessage("§cUsage: /vaultx auction <create|bid|cancel|list> ...");
+            sender.sendMessage(parent.getMsg("commands.auction.usage", "§cUsage: /vaultx auction <create|bid|cancel|list> ..."));
             return true;
         }
 
@@ -54,43 +58,78 @@ public class AuctionSubCommand implements SubCommand {
 
         if (sub.equals("create")) {
             if (!(sender instanceof Player player)) {
-                sender.sendMessage("§cOnly players can create auctions.");
+                sender.sendMessage(parent.getMsg("general.only-players", "§cOnly players can execute this command."));
                 return true;
             }
             if (args.length < 4) {
-                sender.sendMessage("§cUsage: /vaultx auction create <startingPrice> <durationMinutes> [currency]");
+                sender.sendMessage(parent.getMsg("commands.auction.create-usage",
+                        "§cUsage: /vaultx auction create <startingPrice> <durationMinutes> [currency]"));
                 return true;
             }
-            double price = Double.parseDouble(args[2]);
-            long minutes = Long.parseLong(args[3]);
+            double price;
+            long minutes;
+            try {
+                price = parent.parsePositiveDouble(args[2]);
+                minutes = Long.parseLong(args[3]);
+            } catch (NumberFormatException e) {
+                sender.sendMessage(parent.getMsg("general.invalid-amount", "§cInvalid amount. It must be a positive number."));
+                return true;
+            }
+            long maxMinutes = parent.getPlugin().getConfig().getLong("auctions.max-duration-minutes", 10080L);
+            if (minutes <= 0L || minutes > maxMinutes) {
+                sender.sendMessage(parent.getMsg("commands.auction.invalid-duration",
+                        "§cDuration must be between 1 and %max% minutes.").replace("%max%", String.valueOf(maxMinutes)));
+                return true;
+            }
             String curr = args.length > 4 ? args[4] : "default";
-            ItemStack item = player.getInventory().getItemInHand();
-            if (item == null || item.getType() == Material.AIR) {
-                sender.sendMessage("§cHold an item in your main hand to list in auction.");
+            @SuppressWarnings("deprecation")
+            ItemStack handItem = player.getInventory().getItemInHand();
+            if (handItem == null || handItem.getType() == Material.AIR || handItem.getAmount() <= 0) {
+                sender.sendMessage(parent.getMsg("commands.auction.hold-item", "§cHold an item in your main hand to list in auction."));
                 return true;
             }
-            Vault.getAuctionManager().createAuctionAsync(player, item, curr, price, minutes, ForkJoinPool.commonPool())
+
+            // Atomically clone & remove item from hand BEFORE starting async creation to prevent hotbar/drop duplication
+            final ItemStack itemSnapshot = handItem.clone();
+            @SuppressWarnings("deprecation")
+            ItemStack cleared = null;
+            player.getInventory().setItemInHand(cleared);
+
+            Vault.getAuctionManager().createAuctionAsync(player, itemSnapshot, curr, price, minutes, ForkJoinPool.commonPool())
                     .thenAccept(listing -> {
-                        parent.runSync(() -> {
+                        FoliaScheduler.runEntitySync(parent.getPlugin(), player, () -> {
                             if (listing != null) {
-                                player.getInventory().setItemInHand(null);
-                                sender.sendMessage("§aAuction created successfully! ID: " + listing.auctionId());
+                                sender.sendMessage(parent.getMsg("commands.auction.created",
+                                        "§aAuction created successfully! ID: §e%id%").replace("%id%", listing.auctionId()));
                             } else {
-                                sender.sendMessage("§cFailed to create auction.");
+                                // Restore item if auction creation failed
+                                if (player.isOnline()) {
+                                    Map<Integer, ItemStack> leftover = player.getInventory().addItem(itemSnapshot);
+                                    for (ItemStack rem : leftover.values()) {
+                                        player.getWorld().dropItemNaturally(player.getLocation(), rem);
+                                    }
+                                }
+                                sender.sendMessage(parent.getMsg("commands.auction.create-failed", "§cFailed to create auction."));
                             }
                         });
                     });
         } else if (sub.equals("bid")) {
             if (!(sender instanceof Player player)) {
-                sender.sendMessage("§cOnly players can bid.");
+                sender.sendMessage(parent.getMsg("general.only-players", "§cOnly players can execute this command."));
                 return true;
             }
             if (args.length < 4) {
-                sender.sendMessage("§cUsage: /vaultx auction bid <auctionId> <amount>");
+                sender.sendMessage(parent.getMsg("commands.auction.bid-usage", "§cUsage: /vaultx auction bid <auctionId> <amount>"));
                 return true;
             }
             String auctionId = args[2];
-            double amount = Double.parseDouble(args[3]);
+            double amount;
+            try {
+                amount = parent.parsePositiveDouble(args[3]);
+            } catch (NumberFormatException e) {
+                sender.sendMessage(parent.getMsg("general.invalid-amount", "§cInvalid amount. It must be a positive number."));
+                return true;
+            }
             Vault.getAuctionManager().placeBidAsync(player, auctionId, amount,
                     (p, c) -> (econ instanceof MultiCurrencyEconomy m) ? m.getCurrencyBalance(p, c)
                             : (c.equalsIgnoreCase("default") && econ != null ? econ.getBalance(p) : 0.0),
@@ -106,37 +145,63 @@ public class AuctionSubCommand implements SubCommand {
                     });
         } else if (sub.equals("cancel")) {
             if (!(sender instanceof Player player)) {
-                sender.sendMessage("§cOnly players can cancel auctions.");
+                sender.sendMessage(parent.getMsg("general.only-players", "§cOnly players can execute this command."));
                 return true;
             }
             if (args.length < 3) {
-                sender.sendMessage("§cUsage: /vaultx auction cancel <auctionId>");
+                sender.sendMessage(parent.getMsg("commands.auction.cancel-usage", "§cUsage: /vaultx auction cancel <auctionId>"));
                 return true;
             }
             String auctionId = args[2];
             Vault.getAuctionManager()
                     .cancelAuctionAsync(player, auctionId, ForkJoinPool.commonPool())
                     .thenAccept(res -> {
-                        parent.runSync(() -> sender.sendMessage(
-                                res.transactionSuccess() ? "§aAuction cancelled!" : "§c" + res.errorMessage));
+                        parent.runSync(() -> sender.sendMessage(res.transactionSuccess()
+                                ? parent.getMsg("commands.auction.cancelled", "§aAuction cancelled and item returned!")
+                                : "§c" + res.errorMessage));
                     });
         } else if (sub.equals("list")) {
             Vault.getAuctionManager().getActiveAuctionsAsync(ForkJoinPool.commonPool())
                     .thenAccept(auctions -> {
                         parent.runSync(() -> {
-                            sender.sendMessage("§e=== Active Auctions ===");
+                            sender.sendMessage(parent.getMsg("commands.auction.list-header", "§e=== Active Auctions ==="));
+                            if (auctions.isEmpty()) {
+                                sender.sendMessage(parent.getMsg("commands.auction.list-empty", "§7No active auctions right now."));
+                                return;
+                            }
                             for (var a : auctions) {
-                                sender.sendMessage("§7[" + a.auctionId() + "] §f" + a.item().getType() + " §8| Bid: §a"
-                                        + a.currentBid() + " " + a.currency());
+                                sender.sendMessage(parent.getMsg("commands.auction.list-entry",
+                                        "§7[%id%] §f%item% §8| Bid: §a%bid% %currency%")
+                                        .replace("%id%", a.auctionId())
+                                        .replace("%item%", a.item().getType().name())
+                                        .replace("%bid%", String.format("%.2f", a.currentBid()))
+                                        .replace("%currency%", a.currency()));
                             }
                         });
                     });
+        } else {
+            sender.sendMessage(parent.getMsg("commands.auction.usage", "§cUsage: /vaultx auction <create|bid|cancel|list> ..."));
         }
         return true;
     }
 
     @Override
     public List<String> tabComplete(CommandSender sender, String label, String[] args) {
+        if (args.length == 2) {
+            return Arrays.asList("create", "bid", "cancel", "list").stream()
+                    .filter(s -> s.startsWith(args[1].toLowerCase()))
+                    .collect(Collectors.toList());
+        }
+        String sub = args[1].toLowerCase();
+        if (sub.equals("create")) {
+            if (args.length == 3) return Arrays.asList("100", "500", "1000");
+            if (args.length == 4) return Arrays.asList("30", "60", "1440");
+            if (args.length == 5 && parent.getEconomy() != null) {
+                return parent.getCurrencies(parent.getEconomy()).stream()
+                        .filter(c -> c.toLowerCase().startsWith(args[4].toLowerCase()))
+                        .collect(Collectors.toList());
+            }
+        }
         return Collections.emptyList();
     }
 }

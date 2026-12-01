@@ -110,7 +110,7 @@ public class PaySubCommand implements SubCommand {
         if (currency.equalsIgnoreCase("default")) {
             withdrawRes = econ.withdrawPlayer(player, amount);
             if (withdrawRes.transactionSuccess()) {
-                if (targetOnline) {
+                if (targetOnline || Vault.getMailboxManager() == null) {
                     EconomyResponse depositRes = econ.depositPlayer(target, depositAmount);
                     if (!depositRes.transactionSuccess()) {
                         econ.depositPlayer(player, amount);
@@ -138,7 +138,7 @@ public class PaySubCommand implements SubCommand {
         } else if (econ instanceof MultiCurrencyEconomy mcEcon) {
             withdrawRes = mcEcon.withdrawCurrencyPlayer(player, currency, amount);
             if (withdrawRes.transactionSuccess()) {
-                if (targetOnline) {
+                if (targetOnline || Vault.getMailboxManager() == null) {
                     EconomyResponse depositRes = mcEcon.depositCurrencyPlayer(target, currency, depositAmount);
                     if (!depositRes.transactionSuccess()) {
                         mcEcon.depositCurrencyPlayer(player, currency, amount);
@@ -152,7 +152,8 @@ public class PaySubCommand implements SubCommand {
                 }
 
                 if (tax > 0 && cb != null) {
-                    double rate = Vault.getExchangeRateManager().getRate(currency);
+                    double rate = Vault.getExchangeRateManager() != null
+                            ? Vault.getExchangeRateManager().getRate(currency) : 1.0;
                     double taxInDefault = tax * rate;
                     econ.bankDeposit(cb.getTreasuryAccount(), taxInDefault);
                 }

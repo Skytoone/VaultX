@@ -15,6 +15,7 @@ public class ExchangeRateManager implements CurrencyExchangeAPI {
     private final Plugin plugin;
     private final Map<String, Double> rates = new ConcurrentHashMap<>();
     private final Map<String, Double> initialRates = new HashMap<>();
+    private final Object rateLock = new Object();
     private final ExchangeRateRepository repository;
     private final ForexPriceEngine priceEngine;
 
@@ -120,13 +121,30 @@ public class ExchangeRateManager implements CurrencyExchangeAPI {
         }
     }
 
+    public boolean isKnownCurrency(Economy econ, String currency) {
+        if (currency == null || currency.trim().isEmpty()) return false;
+        String key = currency.trim().toLowerCase();
+        if (key.equals("default") || rates.containsKey(key) || initialRates.containsKey(key)) {
+            return true;
+        }
+        if (econ instanceof MultiCurrencyEconomy mc) {
+            for (String c : mc.getCurrencies()) {
+                if (c != null && c.equalsIgnoreCase(key)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     public ConversionResult convert(Player player, String fromCurrency, String toCurrency, double amount) {
-        if (player == null || fromCurrency == null || toCurrency == null) {
+        if (player == null || fromCurrency == null || toCurrency == null
+                || !net.milkbowl.vault.util.MoneyMath.isValidPositive(amount)) {
             return new ConversionResult(false, "Invalid parameters.", 0, 0, 0);
         }
 
-        String from = fromCurrency.toLowerCase();
-        String to = toCurrency.toLowerCase();
+        String from = fromCurrency.trim().toLowerCase();
+        String to = toCurrency.trim().toLowerCase();
 
         if (from.equals(to)) {
             return new ConversionResult(false, "Cannot convert to the same currency.", 0, 0, 0);
@@ -138,8 +156,15 @@ public class ExchangeRateManager implements CurrencyExchangeAPI {
         }
         Economy econ = rsp.getProvider();
 
+        if (!isKnownCurrency(econ, from) || !isKnownCurrency(econ, to)) {
+            return new ConversionResult(false, "Unknown or unsupported currency.", 0, 0, 0);
+        }
+
         double fromRate = getRate(from);
         double toRate = getRate(to);
+        if (fromRate <= 0.0 || toRate <= 0.0) {
+            return new ConversionResult(false, "Invalid exchange rate.", 0, 0, 0);
+        }
 
         double playerFromBal = 0;
         if (from.equals("default")) {
@@ -206,18 +231,22 @@ public class ExchangeRateManager implements CurrencyExchangeAPI {
             econ.bankDeposit(treasury, tax);
         }
 
-        if (!from.equals("default")) {
-            double current = getRate(from);
-            double reduction = current * (amount * demandFactor / 100.0);
-            double newRate = Math.max(current - reduction, initialRates.getOrDefault(from, 1.0) * 0.05);
-            saveRate(from, newRate);
-        }
+        if (enabled) {
+            synchronized (rateLock) {
+                if (!from.equals("default")) {
+                    double current = getRate(from);
+                    double reduction = current * (amount * demandFactor / 100.0);
+                    double newRate = Math.max(current - reduction, initialRates.getOrDefault(from, 1.0) * 0.05);
+                    saveRate(from, newRate);
+                }
 
-        if (!to.equals("default")) {
-            double current = getRate(to);
-            double increase = current * (targetVal * demandFactor / 100.0);
-            double newRate = Math.min(current + increase, initialRates.getOrDefault(to, 1.0) * 20.0);
-            saveRate(to, newRate);
+                if (!to.equals("default")) {
+                    double current = getRate(to);
+                    double increase = current * (targetVal * demandFactor / 100.0);
+                    double newRate = Math.min(current + increase, initialRates.getOrDefault(to, 1.0) * 20.0);
+                    saveRate(to, newRate);
+                }
+            }
         }
 
         double finalFromBal = from.equals("default") ? econ.getBalance(player)

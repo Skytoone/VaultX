@@ -51,6 +51,14 @@ public class ServiceRegistry {
     private net.milkbowl.vault.economy.service.AnalyticsService analyticsService;
     private net.milkbowl.vault.economy.service.AuditService auditService;
 
+    // Shared singleton managers (instantiated once, never duplicated per wrapped economy)
+    private net.milkbowl.vault.economy.CryptoManager cryptoManager;
+    private net.milkbowl.vault.economy.AuctionManager auctionManager;
+    private net.milkbowl.vault.economy.StakingManager stakingManager;
+    private net.milkbowl.vault.economy.CreditManager creditManager;
+    private net.milkbowl.vault.economy.service.AdvancedBankingService advancedBankingService;
+    private java.util.concurrent.ExecutorService sharedAsyncExecutor;
+
     private final List<OptimizedEconomy> wrappedEconomies = Collections.synchronizedList(new ArrayList<>());
 
     public TransactionFirewall getFirewall() {
@@ -237,6 +245,53 @@ public class ServiceRegistry {
         return wrappedEconomies;
     }
 
+    public net.milkbowl.vault.economy.CryptoManager getCryptoManager() {
+        return cryptoManager;
+    }
+
+    public void setCryptoManager(net.milkbowl.vault.economy.CryptoManager cryptoManager) {
+        this.cryptoManager = cryptoManager;
+    }
+
+    public net.milkbowl.vault.economy.AuctionManager getAuctionManager() {
+        return auctionManager;
+    }
+
+    public void setAuctionManager(net.milkbowl.vault.economy.AuctionManager auctionManager) {
+        this.auctionManager = auctionManager;
+    }
+
+    public net.milkbowl.vault.economy.StakingManager getStakingManager() {
+        return stakingManager;
+    }
+
+    public void setStakingManager(net.milkbowl.vault.economy.StakingManager stakingManager) {
+        this.stakingManager = stakingManager;
+    }
+
+    public net.milkbowl.vault.economy.CreditManager getCreditManager() {
+        return creditManager;
+    }
+
+    public void setCreditManager(net.milkbowl.vault.economy.CreditManager creditManager) {
+        this.creditManager = creditManager;
+    }
+
+    public net.milkbowl.vault.economy.service.AdvancedBankingService getAdvancedBankingService() {
+        return advancedBankingService;
+    }
+
+    public void setAdvancedBankingService(net.milkbowl.vault.economy.service.AdvancedBankingService advancedBankingService) {
+        this.advancedBankingService = advancedBankingService;
+    }
+
+    public java.util.concurrent.ExecutorService getSharedAsyncExecutor() {
+        if (sharedAsyncExecutor == null || sharedAsyncExecutor.isShutdown()) {
+            sharedAsyncExecutor = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor();
+        }
+        return sharedAsyncExecutor;
+    }
+
     public void shutdownAll(org.bukkit.plugin.Plugin plugin) {
         for (OptimizedEconomy econ : wrappedEconomies) {
             try {
@@ -246,6 +301,32 @@ public class ServiceRegistry {
             }
         }
         wrappedEconomies.clear();
+
+        if (cryptoManager != null) {
+            try { cryptoManager.saveAllAndClear(); } catch (Exception e) { plugin.getLogger().warning("[Vault] Exception saving crypto wallets: " + e.getMessage()); }
+        }
+        if (auctionManager != null) {
+            try { auctionManager.saveAllAndClear(); } catch (Exception e) { plugin.getLogger().warning("[Vault] Exception saving auctions: " + e.getMessage()); }
+        }
+        if (stakingManager != null) {
+            try { stakingManager.saveAllAndClear(); } catch (Exception e) { plugin.getLogger().warning("[Vault] Exception saving stakes: " + e.getMessage()); }
+        }
+        if (creditManager != null) {
+            try { creditManager.saveAllAndClear(); } catch (Exception e) { plugin.getLogger().warning("[Vault] Exception saving credit accounts: " + e.getMessage()); }
+        }
+        if (advancedBankingService != null) {
+            try { advancedBankingService.shutdown(); } catch (Exception e) { plugin.getLogger().warning("[Vault] Exception shutting down enterprise banking: " + e.getMessage()); }
+        }
+        if (sharedAsyncExecutor != null) {
+            try {
+                sharedAsyncExecutor.shutdown();
+                if (!sharedAsyncExecutor.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS)) {
+                    sharedAsyncExecutor.shutdownNow();
+                }
+            } catch (Exception ignored) {
+                sharedAsyncExecutor.shutdownNow();
+            }
+        }
 
         if (vaultXGUI != null) {
             try { vaultXGUI.close(); } catch (Exception e) { plugin.getLogger().warning("[Vault] Exception closing VaultXGUI: " + e.getMessage()); }
@@ -295,5 +376,17 @@ public class ServiceRegistry {
         townyLandsFactionsHook = null;
         blackMarketManager = null;
         bankBackupManager = null;
+        leaderboardService = null;
+        asyncEconomyService = null;
+        batchTransactionService = null;
+        inflationEconomyService = null;
+        analyticsService = null;
+        auditService = null;
+        cryptoManager = null;
+        auctionManager = null;
+        stakingManager = null;
+        creditManager = null;
+        advancedBankingService = null;
+        sharedAsyncExecutor = null;
     }
 }

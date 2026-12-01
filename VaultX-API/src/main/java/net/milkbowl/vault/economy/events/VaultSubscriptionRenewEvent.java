@@ -18,12 +18,20 @@ public class VaultSubscriptionRenewEvent extends Event {
     private final boolean success;
 
     public VaultSubscriptionRenewEvent(OfflinePlayer player, String subscriptionId, String currency, double amount, boolean success) {
-        super(true); // Is Asynchronous
+        super(isAsyncCurrentThread());
         this.player = player;
         this.subscriptionId = subscriptionId;
         this.currency = currency != null ? currency : "default";
         this.amount = amount;
         this.success = success;
+    }
+
+    private static boolean isAsyncCurrentThread() {
+        try {
+            return !org.bukkit.Bukkit.isPrimaryThread();
+        } catch (Throwable ignored) {
+            return true;
+        }
     }
 
     public OfflinePlayer getPlayer() {

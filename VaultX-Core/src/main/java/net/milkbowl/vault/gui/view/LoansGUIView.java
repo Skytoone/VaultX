@@ -26,15 +26,30 @@ import static net.milkbowl.vault.gui.view.GUIHelper.*;
 
 public class LoansGUIView {
 
+    private static final int PAGE_SIZE = 14;
+    private static final int PREV_SLOT = 29;
+    private static final int NEXT_SLOT = 33;
+
     private final Plugin plugin;
+    private final Map<UUID, Integer> playerPages = new java.util.concurrent.ConcurrentHashMap<>();
 
     public LoansGUIView(Plugin plugin) {
         this.plugin = plugin;
     }
 
+    public void clearPlayer(UUID uuid) {
+        playerPages.remove(uuid);
+    }
+
+    public void clearAll() {
+        playerPages.clear();
+    }
+
     public void openLoans(Player player) {
-        String title = getGuiTitle("loans", "§c§lYour Loans & Credits");
-        Inventory inv = Bukkit.createInventory(new GUILoansHolder(), 36, title);
+        openLoans(player, 1);
+    }
+
+    public void openLoans(Player player, int page) {
         LocalFailoverManager fm = Vault.getFailoverManager();
         if (fm == null)
             return;
@@ -44,11 +59,23 @@ public class LoansGUIView {
             double debt = fm.getPlayerDebt(player.getUniqueId());
             Economy econ = getEconomy();
 
-            FoliaScheduler.runSync(plugin, () -> {
+            int totalPages = Math.max(1, (int) Math.ceil(loans.size() / (double) PAGE_SIZE));
+            int safePage = Math.max(1, Math.min(page, totalPages));
+            playerPages.put(player.getUniqueId(), safePage);
+            int startIdx = (safePage - 1) * PAGE_SIZE;
+            int endIdx = Math.min(loans.size(), startIdx + PAGE_SIZE);
+            List<LoanRecord> pageSlice = startIdx < loans.size() ? loans.subList(startIdx, endIdx) : Collections.emptyList();
+
+            FoliaScheduler.runEntitySync(plugin, player, () -> {
+                if (!player.isOnline()) return;
+                String baseTitle = getGuiTitle("loans", "§c§lYour Loans & Credits");
+                String title = totalPages > 1 ? (baseTitle + " §7(" + safePage + "/" + totalPages + ")") : baseTitle;
+                Inventory inv = Bukkit.createInventory(new GUILoansHolder(), 36, title);
+
                 int slot = 10;
                 SimpleDateFormat sdf = new SimpleDateFormat("dd/MM HH:mm");
 
-                for (LoanRecord loan : loans) {
+                for (LoanRecord loan : pageSlice) {
                     if (slot > 16 && slot < 19)
                         slot = 19;
                     if (slot > 25)
@@ -92,10 +119,23 @@ public class LoansGUIView {
                         "§7from your next Payday salary."
                     };
 
-                    inv.setItem(22, loadItem("loans.items.salary-garnishment", BARRIER, 0, "§c§lSalary Garnishments", defLore, reps));
+                    inv.setItem(32, loadItem("loans.items.salary-garnishment", BARRIER, 0, "§c§lSalary Garnishments", defLore, reps));
                 }
 
-                inv.setItem(getSlot("back-item", 31), loadItem("back-item", BARRIER, 0, "§cBack", new String[]{"§7Return to the dashboard"}, null));
+                if (safePage > 1) {
+                    inv.setItem(PREV_SLOT, createGuiItem(ARROW, 1, (short) 0,
+                            Vault.getMessage("gui.previous-page", "&e◀ Previous Page"),
+                            "§7Page " + (safePage - 1) + "/" + totalPages));
+                }
+                if (safePage < totalPages) {
+                    inv.setItem(NEXT_SLOT, createGuiItem(ARROW, 1, (short) 0,
+                            Vault.getMessage("gui.next-page", "&eNext Page ▶"),
+                            "§7Page " + (safePage + 1) + "/" + totalPages));
+                }
+
+                inv.setItem(getSlot("back-item", 31), loadItem("back-item", BARRIER, 0,
+                        Vault.getMessage("gui.back", "&cBack"),
+                        new String[]{Vault.getMessage("gui.back-lore", "&7Return to the dashboard")}, null));
                 fillBorder(inv);
                 player.openInventory(inv);
             });
@@ -104,7 +144,17 @@ public class LoansGUIView {
 
     public void handleClick(Player player, int slot, InventoryClickEvent event, VaultXGUI gui) {
         if (slot == getSlot("back-item", 31)) {
+            playerPages.remove(player.getUniqueId());
             gui.openDashboard(player);
+            return;
+        }
+        int currentPage = playerPages.getOrDefault(player.getUniqueId(), 1);
+        if (slot == PREV_SLOT && currentPage > 1) {
+            openLoans(player, currentPage - 1);
+            return;
+        }
+        if (slot == NEXT_SLOT) {
+            openLoans(player, currentPage + 1);
             return;
         }
 
@@ -128,7 +178,10 @@ public class LoansGUIView {
         final String fallbackLoanId = displayLoanId;
 
         FoliaScheduler.runAsync(plugin, () -> {
-            List<LoanRecord> loans = fm.getLoansForPlayer(player.getUniqueId());
+            List<LoanRecord> allLoans = fm.getLoansForPlayer(player.getUniqueId());
+            int startIdx = (currentPage - 1) * PAGE_SIZE;
+            int endIdx = Math.min(allLoans.size(), startIdx + PAGE_SIZE);
+            List<LoanRecord> loans = startIdx < allLoans.size() ? allLoans.subList(startIdx, endIdx) : Collections.emptyList();
             LoanRecord active = null;
 
             int listSlot = 10;
@@ -163,7 +216,8 @@ public class LoansGUIView {
             final LoanRecord finalActive = active;
             final double dbBankBal = fm.getBankBalance(active.bankName);
 
-            FoliaScheduler.runSync(plugin, () -> {
+            FoliaScheduler.runEntitySync(plugin, player, () -> {
+                if (!player.isOnline()) return;
                 double repaymentAmount;
                 boolean payFull = event.isShiftClick();
                 double installment = (finalActive.principal * (1.0 + finalActive.interestRate)) / 10.0;

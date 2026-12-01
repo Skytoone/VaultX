@@ -30,6 +30,17 @@ import net.milkbowl.vault.gui.view.StocksGUIView;
  */
 public class VaultXGUI implements Listener {
 
+    private static final Sound CLICK_SOUND = resolveClickSound();
+
+    private static Sound resolveClickSound() {
+        for (String name : new String[]{"BLOCK_WOODEN_BUTTON_CLICK_ON", "UI_BUTTON_CLICK", "WOOD_CLICK"}) {
+            try {
+                return Sound.valueOf(name);
+            } catch (Throwable ignored) {}
+        }
+        return null;
+    }
+
     private final Plugin plugin;
 
     // View components
@@ -60,6 +71,10 @@ public class VaultXGUI implements Listener {
 
     public void close() {
         exchangeView.clearAll();
+        historyView.clearAll();
+        mailboxView.clearAll();
+        escrowView.clearAll();
+        loansView.clearAll();
         org.bukkit.event.HandlerList.unregisterAll(this);
     }
 
@@ -68,6 +83,10 @@ public class VaultXGUI implements Listener {
         if (event.getPlayer() != null) {
             UUID uuid = event.getPlayer().getUniqueId();
             exchangeView.clearPlayer(uuid);
+            historyView.clearPlayer(uuid);
+            mailboxView.clearPlayer(uuid);
+            escrowView.clearPlayer(uuid);
+            loansView.clearPlayer(uuid);
         }
     }
 
@@ -215,6 +234,10 @@ public class VaultXGUI implements Listener {
 
         event.setCancelled(true); // Complete exploit protection!
 
+        // Ignore clicks in the player's bottom inventory after cancelling
+        if (event.getClickedInventory() == null || !event.getClickedInventory().equals(event.getView().getTopInventory()))
+            return;
+
         if (!(event.getWhoClicked() instanceof Player))
             return;
         Player player = (Player) event.getWhoClicked();
@@ -223,21 +246,12 @@ public class VaultXGUI implements Listener {
         if (event.getCurrentItem() == null || event.getCurrentItem().getType() == Material.AIR)
             return;
 
-        // Sound feedback
-        try {
-            Sound clickSound = null;
+        // Sound feedback (cached Sound enum)
+        if (CLICK_SOUND != null) {
             try {
-                clickSound = Sound.valueOf("BLOCK_WOODEN_BUTTON_CLICK_ON");
-            } catch (Exception e1) {
-                try {
-                    clickSound = Sound.valueOf("WOOD_CLICK");
-                } catch (Exception e2) {
-                }
+                player.playSound(player.getLocation(), CLICK_SOUND, 0.5f, 1.0f);
+            } catch (Exception ignored) {
             }
-            if (clickSound != null) {
-                player.playSound(player.getLocation(), clickSound, 0.5f, 1.0f);
-            }
-        } catch (Exception ignored) {
         }
 
         if (holder instanceof GUIAdminStatsHolder) {

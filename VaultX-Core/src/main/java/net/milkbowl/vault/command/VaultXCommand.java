@@ -69,24 +69,41 @@ public class VaultXCommand implements CommandExecutor, TabCompleter {
         registerSubCommand(new net.milkbowl.vault.command.subcommands.BalanceSubCommand(this));
         registerSubCommand(new net.milkbowl.vault.command.subcommands.PaySubCommand(this));
         registerSubCommand(new net.milkbowl.vault.command.subcommands.TopSubCommand(this));
-        registerSubCommand(new net.milkbowl.vault.command.subcommands.BankSubCommand(this));
-        registerSubCommand(new net.milkbowl.vault.command.subcommands.LoanSubCommand(this));
-        registerSubCommand(new net.milkbowl.vault.command.subcommands.MailboxSubCommand(this));
-        registerSubCommand(new net.milkbowl.vault.command.subcommands.EscrowSubCommand(this));
-        registerSubCommand(new net.milkbowl.vault.command.subcommands.StocksSubCommand(this));
-        registerSubCommand(new net.milkbowl.vault.command.subcommands.ExchangeSubCommand(this));
+        if (net.milkbowl.vault.Vault.isModuleEnabled("banks"))
+            registerSubCommand(new net.milkbowl.vault.command.subcommands.BankSubCommand(this));
+        if (net.milkbowl.vault.Vault.isModuleEnabled("loans"))
+            registerSubCommand(new net.milkbowl.vault.command.subcommands.LoanSubCommand(this));
+        if (net.milkbowl.vault.Vault.isModuleEnabled("mailbox"))
+            registerSubCommand(new net.milkbowl.vault.command.subcommands.MailboxSubCommand(this));
+        if (net.milkbowl.vault.Vault.isModuleEnabled("escrow"))
+            registerSubCommand(new net.milkbowl.vault.command.subcommands.EscrowSubCommand(this));
+        if (net.milkbowl.vault.Vault.isModuleEnabled("stocks"))
+            registerSubCommand(new net.milkbowl.vault.command.subcommands.StocksSubCommand(this));
+        if (net.milkbowl.vault.Vault.isModuleEnabled("exchange"))
+            registerSubCommand(new net.milkbowl.vault.command.subcommands.ExchangeSubCommand(this));
         registerSubCommand(new net.milkbowl.vault.command.subcommands.AdminSubCommand(this));
-        registerSubCommand(new net.milkbowl.vault.command.subcommands.CheckSubCommand(this));
-        registerSubCommand(new net.milkbowl.vault.command.subcommands.CryptoSubCommand(this));
-        registerSubCommand(new net.milkbowl.vault.command.subcommands.StakingSubCommand(this));
-        registerSubCommand(new net.milkbowl.vault.command.subcommands.BlackMarketSubCommand(this));
-        registerSubCommand(new net.milkbowl.vault.command.subcommands.DiscordSubCommand(this));
+        registerSubCommand(new net.milkbowl.vault.command.subcommands.MigrateSubCommand(this));
+        if (net.milkbowl.vault.Vault.isModuleEnabled("checks"))
+            registerSubCommand(new net.milkbowl.vault.command.subcommands.CheckSubCommand(this));
+        if (net.milkbowl.vault.Vault.isModuleEnabled("crypto"))
+            registerSubCommand(new net.milkbowl.vault.command.subcommands.CryptoSubCommand(this));
+        if (net.milkbowl.vault.Vault.isModuleEnabled("staking"))
+            registerSubCommand(new net.milkbowl.vault.command.subcommands.StakingSubCommand(this));
+        if (net.milkbowl.vault.Vault.isModuleEnabled("blackmarket"))
+            registerSubCommand(new net.milkbowl.vault.command.subcommands.BlackMarketSubCommand(this));
+        if (net.milkbowl.vault.Vault.isModuleEnabled("discord"))
+            registerSubCommand(new net.milkbowl.vault.command.subcommands.DiscordSubCommand(this));
         registerSubCommand(new net.milkbowl.vault.command.subcommands.TransactionsSubCommand(this));
-        registerSubCommand(new net.milkbowl.vault.command.subcommands.SubscribeSubCommand(this));
-        registerSubCommand(new net.milkbowl.vault.command.subcommands.PaydaySubCommand(this));
-        registerSubCommand(new net.milkbowl.vault.command.subcommands.DynamicPricingSubCommand(this));
-        registerSubCommand(new net.milkbowl.vault.command.subcommands.AuctionSubCommand(this));
-        registerSubCommand(new net.milkbowl.vault.command.subcommands.CreditSubCommand(this));
+        if (net.milkbowl.vault.Vault.isModuleEnabled("subscriptions"))
+            registerSubCommand(new net.milkbowl.vault.command.subcommands.SubscribeSubCommand(this));
+        if (net.milkbowl.vault.Vault.isModuleEnabled("paydays"))
+            registerSubCommand(new net.milkbowl.vault.command.subcommands.PaydaySubCommand(this));
+        if (net.milkbowl.vault.Vault.isModuleEnabled("dynamic-pricing"))
+            registerSubCommand(new net.milkbowl.vault.command.subcommands.DynamicPricingSubCommand(this));
+        if (net.milkbowl.vault.Vault.isModuleEnabled("auctions"))
+            registerSubCommand(new net.milkbowl.vault.command.subcommands.AuctionSubCommand(this));
+        if (net.milkbowl.vault.Vault.isModuleEnabled("credit"))
+            registerSubCommand(new net.milkbowl.vault.command.subcommands.CreditSubCommand(this));
         registerSubCommand(new net.milkbowl.vault.command.subcommands.AnalyticsSubCommand(this));
         registerSubCommand(new net.milkbowl.vault.command.subcommands.BoosterSubCommand(this));
         registerSubCommand(new net.milkbowl.vault.command.subcommands.AuditSubCommand(this));
@@ -94,7 +111,8 @@ public class VaultXCommand implements CommandExecutor, TabCompleter {
         registerSubCommand(new net.milkbowl.vault.command.subcommands.StatsSubCommand(this));
         registerSubCommand(new net.milkbowl.vault.command.subcommands.LogsSubCommand(this));
         registerSubCommand(new net.milkbowl.vault.command.subcommands.ReportSubCommand(this));
-        registerSubCommand(new net.milkbowl.vault.command.subcommands.MenuSubCommand(this));
+        if (net.milkbowl.vault.Vault.isModuleEnabled("gui"))
+            registerSubCommand(new net.milkbowl.vault.command.subcommands.MenuSubCommand(this));
     }
 
     private final ThreadLocal<String> currentLabel = ThreadLocal.withInitial(() -> "vaultx");

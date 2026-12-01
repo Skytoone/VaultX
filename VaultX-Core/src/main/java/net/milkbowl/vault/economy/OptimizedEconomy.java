@@ -79,10 +79,11 @@ public class OptimizedEconomy implements MultiCurrencyEconomy {
         this.plugin = plugin;
         this.debugTransactions = debugTransactions;
         this.delegate = delegate;
-        this.cryptoManager = new CryptoManager(plugin);
-        this.auctionManager = new AuctionManager(plugin);
-        this.stakingManager = new StakingManager(plugin);
-        this.creditManager = new CreditManager(plugin);
+        var registry = net.milkbowl.vault.Vault.getServiceRegistry();
+        this.cryptoManager = registry != null ? registry.getCryptoManager() : null;
+        this.auctionManager = registry != null ? registry.getAuctionManager() : null;
+        this.stakingManager = registry != null ? registry.getStakingManager() : null;
+        this.creditManager = registry != null ? registry.getCreditManager() : null;
 
         // Instantiate specialized services
         this.balanceCacheManager = new BalanceCacheManager(plugin, useCache, rateLimiterEnabled, maxTps, cooldownSeconds);
@@ -97,7 +98,9 @@ public class OptimizedEconomy implements MultiCurrencyEconomy {
         this.mailboxService = new MailboxService(plugin, asyncExecutor);
         this.subscriptionService = new SubscriptionService(asyncExecutor);
         this.economyLockService = new EconomyLockService();
-        this.advancedBankingService = new AdvancedBankingService(asyncExecutor);
+        this.advancedBankingService = (registry != null && registry.getAdvancedBankingService() != null)
+                ? registry.getAdvancedBankingService()
+                : new AdvancedBankingService(plugin, asyncExecutor);
         this.transactionExecutorService = new net.milkbowl.vault.economy.service.TransactionExecutorService(plugin, balanceCacheManager, debugTransactions);
 
         preloadBanks();
@@ -190,17 +193,17 @@ public class OptimizedEconomy implements MultiCurrencyEconomy {
 
     private EconomyResponse withdrawNativeDefault(OfflinePlayer player, double amount) {
         double current = getNativeDefaultBalance(player);
-        if (current < amount) {
+        if (net.milkbowl.vault.util.MoneyMath.compare(current, amount) < 0) {
             return new EconomyResponse(0, current, EconomyResponse.ResponseType.FAILURE, "Not enough funds");
         }
-        double newBal = current - amount;
+        double newBal = net.milkbowl.vault.util.MoneyMath.subtractNonNegative(current, amount);
         saveCustomCurrencyBalance(player, "default", newBal);
         return new EconomyResponse(amount, newBal, EconomyResponse.ResponseType.SUCCESS, "");
     }
 
     private EconomyResponse depositNativeDefault(OfflinePlayer player, double amount) {
         double current = getNativeDefaultBalance(player);
-        double newBal = current + amount;
+        double newBal = net.milkbowl.vault.util.MoneyMath.add(current, amount);
         saveCustomCurrencyBalance(player, "default", newBal);
         return new EconomyResponse(amount, newBal, EconomyResponse.ResponseType.SUCCESS, "");
     }
@@ -234,37 +237,7 @@ public class OptimizedEconomy implements MultiCurrencyEconomy {
     public void shutdown() {
         balanceCacheManager.shutdown();
 
-        // Persist all module data to DB before clearing caches
-        if (cryptoManager != null) {
-            try {
-                cryptoManager.saveAllAndClear();
-            } catch (Exception e) {
-                plugin.getLogger().warning("[VaultX] Error saving crypto wallets on shutdown: " + e.getMessage());
-            }
-        }
-        if (auctionManager != null) {
-            try {
-                auctionManager.saveAllAndClear();
-            } catch (Exception e) {
-                plugin.getLogger().warning("[VaultX] Error saving auctions on shutdown: " + e.getMessage());
-            }
-        }
-        if (stakingManager != null) {
-            try {
-                stakingManager.saveAllAndClear();
-            } catch (Exception e) {
-                plugin.getLogger().warning("[VaultX] Error saving stakes on shutdown: " + e.getMessage());
-            }
-        }
-        if (creditManager != null) {
-            try {
-                creditManager.saveAllAndClear();
-            } catch (Exception e) {
-                plugin.getLogger().warning("[VaultX] Error saving credit accounts on shutdown: " + e.getMessage());
-            }
-        }
-
-        // Graceful thread pool shutdown
+        // Graceful thread pool shutdown (shared singletons are shut down by ServiceRegistry.shutdownAll)
         try {
             asyncExecutor.shutdown();
             if (!asyncExecutor.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS)) {
@@ -472,21 +445,25 @@ public class OptimizedEconomy implements MultiCurrencyEconomy {
 
     @Override
     public boolean has(String playerName, double amount) {
+        if (Double.isNaN(amount) || Double.isInfinite(amount) || amount < 0) return false;
         return getBalance(playerName) >= amount;
     }
 
     @Override
     public boolean has(OfflinePlayer player, double amount) {
+        if (Double.isNaN(amount) || Double.isInfinite(amount) || amount < 0) return false;
         return getBalance(player) >= amount;
     }
 
     @Override
     public boolean has(String playerName, String worldName, double amount) {
+        if (Double.isNaN(amount) || Double.isInfinite(amount) || amount < 0) return false;
         return delegate != null ? delegate.has(playerName, worldName, amount) : (getBalance(playerName) >= amount);
     }
 
     @Override
     public boolean has(OfflinePlayer player, String worldName, double amount) {
+        if (Double.isNaN(amount) || Double.isInfinite(amount) || amount < 0) return false;
         return delegate != null ? delegate.has(player, worldName, amount) : (getBalance(player) >= amount);
     }
 
@@ -630,8 +607,8 @@ public class OptimizedEconomy implements MultiCurrencyEconomy {
                             : withdrawNativeDefault(player, amount);
                 } else {
                     double bal = getCurrencyBalance(player, currency);
-                    if (bal >= amount) {
-                        bal -= amount;
+                    if (net.milkbowl.vault.util.MoneyMath.compare(bal, amount) >= 0) {
+                        bal = net.milkbowl.vault.util.MoneyMath.subtractNonNegative(bal, amount);
                         saveCustomCurrencyBalance(player, currency, bal);
                         return new EconomyResponse(amount, bal, EconomyResponse.ResponseType.SUCCESS, "");
                     } else if (exchangeService.isAutoConvertEnabled()) {
@@ -666,7 +643,7 @@ public class OptimizedEconomy implements MultiCurrencyEconomy {
                     return (delegate != null) ? delegate.depositPlayer(player, amount)
                             : depositNativeDefault(player, amount);
                 } else {
-                    double bal = getCurrencyBalance(player, currency) + amount;
+                    double bal = net.milkbowl.vault.util.MoneyMath.add(getCurrencyBalance(player, currency), amount);
                     saveCustomCurrencyBalance(player, currency, bal);
                     return new EconomyResponse(amount, bal, EconomyResponse.ResponseType.SUCCESS, "");
                 }
@@ -689,6 +666,59 @@ public class OptimizedEconomy implements MultiCurrencyEconomy {
 
     @Override
     public boolean hasCurrency(OfflinePlayer player, String currency, double amount) {
+        if (Double.isNaN(amount) || Double.isInfinite(amount) || amount < 0) return false;
         return getCurrencyBalance(player, currency) >= amount;
+    }
+
+    /**
+     * Atomically sets a player's balance for a given currency to an exact target value (used for snapshot rollbacks).
+     */
+    public EconomyResponse setCurrencyBalance(OfflinePlayer player, String currency, double targetBalance) {
+        if (player == null || Double.isNaN(targetBalance) || Double.isInfinite(targetBalance) || targetBalance < 0) {
+            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Invalid player or target balance");
+        }
+        String curr = (currency == null || currency.isEmpty()) ? "default" : currency.toLowerCase();
+        boolean isDefault = "default".equals(curr);
+
+        if (isDefault && delegate != null) {
+            double current = delegate.getBalance(player);
+            double diff = targetBalance - current;
+            EconomyResponse res;
+            if (Math.abs(diff) < 1e-9) {
+                res = new EconomyResponse(0, current, EconomyResponse.ResponseType.SUCCESS, "");
+            } else if (diff > 0) {
+                res = delegate.depositPlayer(player, diff);
+            } else {
+                res = delegate.withdrawPlayer(player, -diff);
+            }
+            if (res.transactionSuccess()) {
+                balanceCacheManager.updateCache(player, null, res.balance);
+            }
+            return res;
+        }
+
+        if (!isDefault && delegate != null) {
+            Double delegateBal = currencyService.invokeDelegateGetCurrencyBalance(delegate, player, curr);
+            if (delegateBal != null) {
+                double diff = targetBalance - delegateBal;
+                EconomyResponse res;
+                if (Math.abs(diff) < 1e-9) {
+                    res = new EconomyResponse(0, delegateBal, EconomyResponse.ResponseType.SUCCESS, "");
+                } else if (diff > 0) {
+                    res = currencyService.invokeDelegateDepositCurrency(delegate, player, curr, diff);
+                } else {
+                    res = currencyService.invokeDelegateWithdrawCurrency(delegate, player, curr, -diff);
+                }
+                if (res != null && res.transactionSuccess()) {
+                    balanceCacheManager.updateCache(player, curr, res.balance);
+                    return res;
+                }
+            }
+        }
+
+        // Native VaultX storage: direct set (no deposit-on-top!)
+        saveCustomCurrencyBalance(player, curr, targetBalance);
+        balanceCacheManager.updateCache(player, isDefault ? null : curr, targetBalance);
+        return new EconomyResponse(targetBalance, targetBalance, EconomyResponse.ResponseType.SUCCESS, "");
     }
 }

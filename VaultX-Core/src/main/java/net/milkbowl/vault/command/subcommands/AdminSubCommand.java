@@ -92,6 +92,10 @@ public class AdminSubCommand implements SubCommand {
             securityHandler.handleAudit(sender, args);
             return true;
         }
+        if (action.equalsIgnoreCase("export")) {
+            securityHandler.handleExport(sender, args);
+            return true;
+        }
 
         if (args.length < 3) {
             sender.sendMessage(parent.getMsg("commands.admin.usage-full",
@@ -130,10 +134,15 @@ public class AdminSubCommand implements SubCommand {
             suggestions.add("unfreeze");
             suggestions.add("bank");
             suggestions.add("audit");
+            suggestions.add("export");
+            suggestions.add("snapshot");
             suggestions.add("stats");
             suggestions.add("report");
             return suggestions.stream().filter(s -> s.startsWith(args[1].toLowerCase())).collect(Collectors.toList());
         } else if (args.length == 3) {
+            if (args[1].equalsIgnoreCase("export")) {
+                return Arrays.asList("transactions", "audits").stream().filter(s -> s.startsWith(args[2].toLowerCase())).collect(Collectors.toList());
+            }
             if (args[1].equalsIgnoreCase("stats")) {
                 return Collections.emptyList();
             }

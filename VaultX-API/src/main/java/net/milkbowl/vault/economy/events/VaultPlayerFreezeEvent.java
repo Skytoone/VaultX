@@ -17,9 +17,21 @@ public class VaultPlayerFreezeEvent extends Event implements Cancellable {
     private final String reason;
 
     public VaultPlayerFreezeEvent(OfflinePlayer player, String reason) {
-        super(false); // Synchronous
+        this(player, reason, isAsyncCurrentThread());
+    }
+
+    public VaultPlayerFreezeEvent(OfflinePlayer player, String reason, boolean async) {
+        super(async);
         this.player = player;
         this.reason = reason;
+    }
+
+    private static boolean isAsyncCurrentThread() {
+        try {
+            return !org.bukkit.Bukkit.isPrimaryThread();
+        } catch (Throwable ignored) {
+            return true;
+        }
     }
 
     public OfflinePlayer getPlayer() {

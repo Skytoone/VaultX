@@ -60,6 +60,10 @@ public class StakingAuctionRepository {
         return auctionRepository.loadAllPendingAuctionItems();
     }
 
+    public List<ItemStack> loadPendingAuctionItemsForPlayer(UUID uuid) {
+        return auctionRepository.loadPendingAuctionItemsForPlayer(uuid);
+    }
+
     public void deletePendingAuctionItems(UUID uuid) {
         auctionRepository.deletePendingAuctionItems(uuid);
     }

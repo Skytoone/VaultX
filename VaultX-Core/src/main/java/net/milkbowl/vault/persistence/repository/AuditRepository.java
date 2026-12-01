@@ -238,6 +238,30 @@ public class AuditRepository {
         }, new ArrayList<>(), "Failed to load player transactions");
     }
 
+    public List<PlayerTransactionRecord> getAllPlayerTransactions(int limit) {
+        String query = "SELECT timestamp, uuid, type, currency, amount, other_party, category FROM player_transactions ORDER BY id DESC LIMIT ?";
+        return dbManager.executeDatabaseQuery(conn -> {
+            List<PlayerTransactionRecord> list = new ArrayList<>();
+            try (PreparedStatement pstmt = conn.prepareStatement(query)) {
+                pstmt.setInt(1, Math.max(1, limit));
+                try (ResultSet rs = pstmt.executeQuery()) {
+                    while (rs.next()) {
+                        list.add(new PlayerTransactionRecord(
+                                rs.getLong("timestamp"),
+                                rs.getString("uuid"),
+                                rs.getString("type"),
+                                rs.getString("currency"),
+                                rs.getDouble("amount"),
+                                rs.getString("other_party"),
+                                rs.getString("category")
+                        ));
+                    }
+                }
+            }
+            return list;
+        }, new ArrayList<>(), "Failed to load all player transactions");
+    }
+
     public double getTransactionVolume24h(String currency) {
         return analyticsService.getTransactionVolume24h(currency);
     }

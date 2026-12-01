@@ -58,8 +58,7 @@ public class MailboxService implements VaultMailboxAPI {
     @Override
     public CompletableFuture<Boolean> sendOfflinePaymentAsync(UUID targetUuid, String currency, double amount, String sourceReason) {
         return sendOfflinePaymentAsync(targetUuid, currency, amount, sourceReason, (player, curr) -> (amt, async) -> {
-            var registry = net.milkbowl.vault.Vault.getServiceRegistry();
-            var econ = (registry != null && !registry.getWrappedEconomies().isEmpty()) ? registry.getWrappedEconomies().get(0) : null;
+            var econ = net.milkbowl.vault.Vault.getPrimaryEconomy();
             if (econ != null) {
                 return econ.depositCurrencyPlayer(player, curr, amt);
             }

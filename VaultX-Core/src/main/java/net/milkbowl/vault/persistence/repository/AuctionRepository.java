@@ -119,6 +119,28 @@ public class AuctionRepository {
         }, new HashMap<>(), "Failed to load pending auction items");
     }
 
+    public List<ItemStack> loadPendingAuctionItemsForPlayer(UUID uuid) {
+        if (uuid == null) return new ArrayList<>();
+        String query = "SELECT item_data FROM local_pending_auction_items WHERE uuid = ?";
+        return dbManager.executeDatabaseQuery(conn -> {
+            List<ItemStack> items = new ArrayList<>();
+            try (PreparedStatement ps = conn.prepareStatement(query)) {
+                ps.setString(1, uuid.toString());
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        try {
+                            ItemStack item = ItemSerializer.deserializeItem(rs.getString("item_data"));
+                            if (item != null) {
+                                items.add(item);
+                            }
+                        } catch (Exception ignored) {}
+                    }
+                }
+            }
+            return items;
+        }, new ArrayList<>(), "Failed to load pending auction items for player " + uuid);
+    }
+
     public void deletePendingAuctionItems(UUID uuid) {
         if (uuid == null) return;
         String sql = "DELETE FROM local_pending_auction_items WHERE uuid = ?";

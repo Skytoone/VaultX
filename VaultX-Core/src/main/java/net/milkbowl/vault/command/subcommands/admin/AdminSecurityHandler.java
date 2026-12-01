@@ -63,7 +63,7 @@ public class AdminSecurityHandler {
         final int page = pageVal;
         net.milkbowl.vault.redis.LocalFailoverManager fm = Vault.getFailoverManager();
         if (fm == null) {
-            sender.sendMessage(parent.getMsg("general.database-error", "§cLe gestionnaire de base de données n'est pas initialisé."));
+            sender.sendMessage(parent.getMsg("general.database-error", "&cThe database manager is not initialized."));
             return;
         }
 
@@ -115,5 +115,170 @@ public class AdminSecurityHandler {
                 sender.sendMessage(parent.getMsg("commands.admin.audit-footer", "§b§l======================================="));
             });
         });
+    }
+
+    /**
+     * /vx admin export <transactions|audits> [player|all] [csv|json]
+     */
+    public void handleExport(CommandSender sender, String[] args) {
+        if (args.length < 3) {
+            sender.sendMessage(parent.getMsg("commands.admin.export.usage",
+                    "&cUsage: /vaultx admin export <transactions|audits> [player|all] [csv|json]"));
+            return;
+        }
+        String dataType = args[2].toLowerCase();
+        if (!dataType.equals("transactions") && !dataType.equals("audits")) {
+            sender.sendMessage(parent.getMsg("commands.admin.export.usage",
+                    "&cUsage: /vaultx admin export <transactions|audits> [player|all] [csv|json]"));
+            return;
+        }
+
+        String targetStr = args.length >= 4 ? args[3] : "all";
+        String format = (args.length >= 5 ? args[4] : "csv").toLowerCase();
+        if (!format.equals("csv") && !format.equals("json")) {
+            format = "csv";
+        }
+
+        net.milkbowl.vault.redis.LocalFailoverManager fm = Vault.getFailoverManager();
+        if (fm == null) {
+            sender.sendMessage(parent.getMsg("general.database-error", "&cThe database manager is not initialized."));
+            return;
+        }
+
+        final String finalFormat = format;
+        sender.sendMessage(parent.getMsg("commands.admin.export.started", "&e&l[VaultX Export] &eExporting data..."));
+
+        parent.runAsync(() -> {
+            try {
+                java.io.File exportsDir = new java.io.File(parent.getPlugin().getDataFolder(), "exports");
+                if (!exportsDir.exists()) {
+                    exportsDir.mkdirs();
+                }
+                String safeTarget = targetStr.replaceAll("[^a-zA-Z0-9_-]", "_");
+                String stamp = new java.text.SimpleDateFormat("yyyyMMdd_HHmmss").format(new java.util.Date());
+                java.io.File outFile = new java.io.File(exportsDir, "vaultx_" + dataType + "_" + safeTarget + "_" + stamp + "." + finalFormat);
+
+                int exportedCount;
+                StringBuilder content = new StringBuilder();
+                if ("audits".equals(dataType)) {
+                    List<net.milkbowl.vault.redis.LocalFailoverManager.AuditRecord> records;
+                    if ("all".equalsIgnoreCase(targetStr)) {
+                        records = fm.getSecurityAuditsAll(1, 5000);
+                    } else {
+                        OfflinePlayer target = parent.resolvePlayerFast(targetStr);
+                        if (target == null) {
+                            parent.runSync(() -> sender.sendMessage(parent.getMsg("general.player-not-found", "&cPlayer not found.")));
+                            return;
+                        }
+                        records = fm.getSecurityAudits(target.getUniqueId(), 1, 5000);
+                    }
+                    exportedCount = records.size();
+                    if (exportedCount == 0) {
+                        parent.runSync(() -> sender.sendMessage(parent.getMsg("commands.admin.export.empty", "&e&l[VaultX Export] &cNo data found to export.")));
+                        return;
+                    }
+                    if ("json".equals(finalFormat)) {
+                        content.append("[\n");
+                        for (int i = 0; i < records.size(); i++) {
+                            var r = records.get(i);
+                            content.append("  {\"timestamp\":").append(r.timestamp)
+                                    .append(",\"uuid\":\"").append(escapeJson(r.uuid))
+                                    .append("\",\"name\":\"").append(escapeJson(r.name))
+                                    .append("\",\"amount\":").append(r.amount)
+                                    .append(",\"action\":\"").append(escapeJson(r.action))
+                                    .append("\",\"details\":\"").append(escapeJson(r.details)).append("\"}");
+                            if (i < records.size() - 1) content.append(',');
+                            content.append('\n');
+                        }
+                        content.append("]\n");
+                    } else {
+                        content.append("timestamp,uuid,name,amount,action,details\n");
+                        for (var r : records) {
+                            content.append(r.timestamp).append(',')
+                                    .append(escapeCsv(r.uuid)).append(',')
+                                    .append(escapeCsv(r.name)).append(',')
+                                    .append(r.amount).append(',')
+                                    .append(escapeCsv(r.action)).append(',')
+                                    .append(escapeCsv(r.details)).append('\n');
+                        }
+                    }
+                } else {
+                    List<net.milkbowl.vault.redis.LocalFailoverManager.PlayerTransactionRecord> records;
+                    if ("all".equalsIgnoreCase(targetStr)) {
+                        records = fm.getAllPlayerTransactions(5000);
+                    } else {
+                        OfflinePlayer target = parent.resolvePlayerFast(targetStr);
+                        if (target == null) {
+                            parent.runSync(() -> sender.sendMessage(parent.getMsg("general.player-not-found", "&cPlayer not found.")));
+                            return;
+                        }
+                        records = fm.getPlayerTransactions(target.getUniqueId(), 1, 5000);
+                    }
+                    exportedCount = records.size();
+                    if (exportedCount == 0) {
+                        parent.runSync(() -> sender.sendMessage(parent.getMsg("commands.admin.export.empty", "&e&l[VaultX Export] &cNo data found to export.")));
+                        return;
+                    }
+                    if ("json".equals(finalFormat)) {
+                        content.append("[\n");
+                        for (int i = 0; i < records.size(); i++) {
+                            var r = records.get(i);
+                            content.append("  {\"timestamp\":").append(r.timestamp)
+                                    .append(",\"uuid\":\"").append(escapeJson(r.uuid))
+                                    .append("\",\"type\":\"").append(escapeJson(r.type))
+                                    .append("\",\"currency\":\"").append(escapeJson(r.currency))
+                                    .append("\",\"amount\":").append(r.amount)
+                                    .append(",\"otherParty\":\"").append(escapeJson(r.otherParty))
+                                    .append("\",\"category\":\"").append(escapeJson(r.category)).append("\"}");
+                            if (i < records.size() - 1) content.append(',');
+                            content.append('\n');
+                        }
+                        content.append("]\n");
+                    } else {
+                        content.append("timestamp,uuid,type,currency,amount,other_party,category\n");
+                        for (var r : records) {
+                            content.append(r.timestamp).append(',')
+                                    .append(escapeCsv(r.uuid)).append(',')
+                                    .append(escapeCsv(r.type)).append(',')
+                                    .append(escapeCsv(r.currency)).append(',')
+                                    .append(r.amount).append(',')
+                                    .append(escapeCsv(r.otherParty)).append(',')
+                                    .append(escapeCsv(r.category)).append('\n');
+                        }
+                    }
+                }
+
+                java.nio.file.Files.writeString(outFile.toPath(), content.toString(), java.nio.charset.StandardCharsets.UTF_8);
+                final int finalCount = exportedCount;
+                final String relPath = "exports/" + outFile.getName();
+                parent.runSync(() -> sender.sendMessage(parent.getMsg("commands.admin.export.success",
+                        "&a&l✔ [VaultX Export] &aExported &e%count% &arecords to &f%file%")
+                        .replace("%count%", String.valueOf(finalCount))
+                        .replace("%file%", relPath)));
+            } catch (Exception e) {
+                final String err = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+                parent.runSync(() -> sender.sendMessage(parent.getMsg("commands.admin.export.failed",
+                        "&c&l❌ [VaultX Export] &cExport failed: %error%")
+                        .replace("%error%", err)));
+            }
+        });
+    }
+
+    private static String escapeCsv(String val) {
+        if (val == null) return "";
+        String cleaned = val.replace("\"", "\"\"");
+        if (cleaned.contains(",") || cleaned.contains("\"") || cleaned.contains("\n") || cleaned.contains("\r")) {
+            return "\"" + cleaned + "\"";
+        }
+        return cleaned;
+    }
+
+    private static String escapeJson(String val) {
+        if (val == null) return "";
+        return val.replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r")
+                .replace("\t", "\\t");
     }
 }

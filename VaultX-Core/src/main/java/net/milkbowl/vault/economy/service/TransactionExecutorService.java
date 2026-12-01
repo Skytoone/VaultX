@@ -1,6 +1,7 @@
 package net.milkbowl.vault.economy.service;
 
 import java.util.UUID;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
 
 import org.bukkit.Bukkit;
@@ -14,6 +15,7 @@ import net.milkbowl.vault.economy.events.VaultTransactionEvent;
 import net.milkbowl.vault.economy.events.VaultTransactionEvent.TransactionType;
 import net.milkbowl.vault.redis.VaultRedisManager;
 import net.milkbowl.vault.util.FoliaScheduler;
+import net.milkbowl.vault.util.StripedLock;
 import net.milkbowl.vault.util.VaultXVisuals;
 
 public class TransactionExecutorService {
@@ -26,6 +28,7 @@ public class TransactionExecutorService {
     private final Plugin plugin;
     private final BalanceCacheManager balanceCacheManager;
     private final boolean debugTransactions;
+    private final StripedLock localLocks = new StripedLock();
 
     public TransactionExecutorService(Plugin plugin, BalanceCacheManager balanceCacheManager, boolean debugTransactions) {
         this.plugin = plugin;
@@ -53,42 +56,46 @@ public class TransactionExecutorService {
             return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Invalid transaction amount");
         }
 
-        double currentBalance = (currency == null) ? balanceSupplier.apply(player) : currencyBalanceSupplier.apply(currency);
-
-        if (VaultPreTransactionEvent.getHandlerList().getRegisteredListeners().length > 0) {
-            VaultPreTransactionEvent.TransactionType preType = (eventType == TransactionType.DEPOSIT)
-                    ? VaultPreTransactionEvent.TransactionType.DEPOSIT
-                    : VaultPreTransactionEvent.TransactionType.WITHDRAW;
-            VaultPreTransactionEvent preEvent = new VaultPreTransactionEvent(player, amount, currency, preType, findCallerPlugin());
-            Bukkit.getPluginManager().callEvent(preEvent);
-            if (preEvent.isCancelled()) {
-                return new EconomyResponse(0, currentBalance, EconomyResponse.ResponseType.FAILURE, preEvent.getCancelReason());
-            }
-        }
-
-        if (net.milkbowl.vault.Vault.getFirewall() != null) {
-            if (!net.milkbowl.vault.Vault.getFirewall().checkTransaction(player, amount, type, currentBalance)) {
-                return new EconomyResponse(0, currentBalance, EconomyResponse.ResponseType.FAILURE, "Transaction blocked by safety firewall");
-            }
-        }
-
         VaultRedisManager redis = VaultRedisManager.getInstance();
         String lockVal = UUID.randomUUID().toString();
         String lockKey = player.getUniqueId().toString() + ":" + (currency == null ? "default" : currency.toLowerCase());
+        ReentrantLock localLock = localLocks.getLock(lockKey);
         boolean locked = false;
 
-        if (redis != null) {
-            locked = redis.acquireLock(lockKey, lockVal, 3000);
-            if (!locked) {
-                return new EconomyResponse(0, currentBalance, EconomyResponse.ResponseType.FAILURE, "Account lock active. Try again in a moment.");
-            }
-        }
-
+        localLock.lock();
+        double currentBalance = 0.0;
         try {
+            if (redis != null && redis.isOnline()) {
+                locked = redis.acquireLock(lockKey, lockVal, 3000);
+                if (!locked) {
+                    currentBalance = (currency == null) ? balanceSupplier.apply(player) : currencyBalanceSupplier.apply(currency);
+                    return new EconomyResponse(0, currentBalance, EconomyResponse.ResponseType.FAILURE, "Account lock active. Try again in a moment.");
+                }
+            }
+
+            currentBalance = (currency == null) ? balanceSupplier.apply(player) : currencyBalanceSupplier.apply(currency);
+
+            if (VaultPreTransactionEvent.getHandlerList().getRegisteredListeners().length > 0) {
+                VaultPreTransactionEvent.TransactionType preType = (eventType == TransactionType.DEPOSIT)
+                        ? VaultPreTransactionEvent.TransactionType.DEPOSIT
+                        : VaultPreTransactionEvent.TransactionType.WITHDRAW;
+                VaultPreTransactionEvent preEvent = new VaultPreTransactionEvent(player, amount, currency, preType, findCallerPlugin());
+                Bukkit.getPluginManager().callEvent(preEvent);
+                if (preEvent.isCancelled()) {
+                    return new EconomyResponse(0, currentBalance, EconomyResponse.ResponseType.FAILURE, preEvent.getCancelReason());
+                }
+            }
+
+            if (net.milkbowl.vault.Vault.getFirewall() != null) {
+                if (!net.milkbowl.vault.Vault.getFirewall().checkTransaction(player, amount, type, currentBalance)) {
+                    return new EconomyResponse(0, currentBalance, EconomyResponse.ResponseType.FAILURE, "Transaction blocked by safety firewall");
+                }
+            }
+
             EconomyResponse response = transaction.execute();
             if (response.transactionSuccess()) {
                 balanceCacheManager.updateCache(player, currency, response.balance);
-                triggerEventAsync(player, amount, currency, eventType);
+                triggerEventAsync(player, amount, currency, eventType, response.balance);
                 if (net.milkbowl.vault.Vault.getFirewall() != null) {
                     net.milkbowl.vault.Vault.getFirewall().recordTransaction(player, amount);
                 }
@@ -111,10 +118,11 @@ public class TransactionExecutorService {
             if (redis != null && locked) {
                 redis.releaseLock(lockKey, lockVal);
             }
+            localLock.unlock();
         }
     }
 
-    private void triggerEventAsync(OfflinePlayer player, double amount, String currency, TransactionType type) {
+    private void triggerEventAsync(OfflinePlayer player, double amount, String currency, TransactionType type, double newBalance) {
         boolean hasListeners = VaultTransactionEvent.getHandlerList().getRegisteredListeners().length > 0;
         var fm = net.milkbowl.vault.Vault.getFailoverManager();
         boolean hasFailover = fm != null && player != null;
@@ -126,14 +134,14 @@ public class TransactionExecutorService {
         if (debugTransactions) {
             Bukkit.getLogger().info("[Vault Debug] Transaction: " + type + " " + amount + " ("
                     + (currency == null ? "default" : currency) + ") for player "
-                    + (player != null ? player.getName() : "Unknown"));
+                    + (player != null ? player.getName() : "Unknown") + " | New Balance: " + newBalance);
         }
 
         String caller = findCallerPlugin();
         String curr = currency == null ? "default" : currency;
         FoliaScheduler.runAsync(plugin, () -> {
             if (hasListeners) {
-                VaultTransactionEvent event = new VaultTransactionEvent(player, null, amount, curr, type, caller, null, -1.0);
+                VaultTransactionEvent event = new VaultTransactionEvent(player, null, amount, curr, type, caller, null, newBalance);
                 Bukkit.getPluginManager().callEvent(event);
             }
             if (hasFailover) {

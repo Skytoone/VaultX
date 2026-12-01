@@ -143,8 +143,7 @@ public class BlackMarketManager implements VaultBlackMarketAPI {
 
     @Override
     public LaunderingResult launder(Player player, double dirtyAmount) {
-        return launder(player, dirtyAmount, net.milkbowl.vault.Vault.getWrappedEconomies().isEmpty() ? null
-                : net.milkbowl.vault.Vault.getWrappedEconomies().get(0));
+        return launder(player, dirtyAmount, net.milkbowl.vault.Vault.getPrimaryEconomy());
     }
 
     public LaunderingResult launder(Player player, double dirtyAmount, Economy econ) {

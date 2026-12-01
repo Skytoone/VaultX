@@ -19,6 +19,8 @@ public class FoliaScheduler {
     private static Method runDelayedAsyncMethod;
     private static Method runAtFixedRateAsyncMethod;
     private static Method scheduledTaskCancelMethod;
+    private static Method entityGetSchedulerMethod;
+    private static Method entitySchedulerRunMethod;
 
     static {
         boolean folia = false;
@@ -41,6 +43,10 @@ public class FoliaScheduler {
 
             Class<?> scheduledTaskClass = Class.forName("io.papermc.paper.threadedregions.scheduler.ScheduledTask");
             scheduledTaskCancelMethod = scheduledTaskClass.getMethod("cancel");
+
+            entityGetSchedulerMethod = org.bukkit.entity.Entity.class.getMethod("getScheduler");
+            Class<?> entitySchedulerClass = Class.forName("io.papermc.paper.threadedregions.scheduler.EntityScheduler");
+            entitySchedulerRunMethod = entitySchedulerClass.getMethod("run", Plugin.class, java.util.function.Consumer.class, Runnable.class);
         } catch (Throwable e) {
             folia = false;
         }
@@ -125,13 +131,11 @@ public class FoliaScheduler {
                 untrackTask(bukkitTask);
             }
         };
-        if (IS_FOLIA) {
+        if (IS_FOLIA && entityGetSchedulerMethod != null && entitySchedulerRunMethod != null) {
             try {
-                Method getSchedulerMethod = entity.getClass().getMethod("getScheduler");
-                Object entityScheduler = getSchedulerMethod.invoke(entity);
-                Method runMethod = entityScheduler.getClass().getMethod("run", Plugin.class, java.util.function.Consumer.class, Runnable.class);
+                Object entityScheduler = entityGetSchedulerMethod.invoke(entity);
                 java.util.function.Consumer<Object> consumer = task -> wrapped.run();
-                Object scheduledTask = runMethod.invoke(entityScheduler, plugin, consumer, null);
+                Object scheduledTask = entitySchedulerRunMethod.invoke(entityScheduler, plugin, consumer, null);
                 bukkitTask.setFoliaTask(scheduledTask);
                 return bukkitTask;
             } catch (Exception e) {

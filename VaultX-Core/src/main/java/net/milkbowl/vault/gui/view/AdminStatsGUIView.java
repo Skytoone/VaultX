@@ -87,7 +87,8 @@ public class AdminStatsGUIView {
                 leaderboard = fm.getLocalLeaderboard("default", 10);
             }
 
-            FoliaScheduler.runSync(plugin, () -> {
+            FoliaScheduler.runEntitySync(plugin, player, () -> {
+                if (!player.isOnline()) return;
                 int currSlot = 10;
                 for (String curr : currenciesList) {
                     if (currSlot > 12) break;

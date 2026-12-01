@@ -25,24 +25,50 @@ import static net.milkbowl.vault.gui.view.GUIHelper.*;
 
 public class EscrowGUIView {
 
+    private static final int PAGE_SIZE = 14;
+    private static final int PREV_SLOT = 29;
+    private static final int NEXT_SLOT = 33;
+
     private final Plugin plugin;
+    private final Map<UUID, Integer> playerPages = new java.util.concurrent.ConcurrentHashMap<>();
 
     public EscrowGUIView(Plugin plugin) {
         this.plugin = plugin;
     }
 
-    public void openEscrow(Player player) {
-        String title = getGuiTitle("escrow", "§8Escrow Management");
-        Inventory inv = Bukkit.createInventory(new GUIEscrowHolder(), 36, title);
+    public void clearPlayer(UUID uuid) {
+        playerPages.remove(uuid);
+    }
 
+    public void clearAll() {
+        playerPages.clear();
+    }
+
+    public void openEscrow(Player player) {
+        openEscrow(player, 1);
+    }
+
+    public void openEscrow(Player player, int page) {
         EscrowManager escrowManager = Vault.getEscrowManager();
         if (escrowManager == null)
             return;
 
         escrowManager.listEscrows(player).thenAccept(escrows -> {
-            FoliaScheduler.runSync(plugin, () -> {
+            int totalPages = Math.max(1, (int) Math.ceil(escrows.size() / (double) PAGE_SIZE));
+            int safePage = Math.max(1, Math.min(page, totalPages));
+            playerPages.put(player.getUniqueId(), safePage);
+            int startIdx = (safePage - 1) * PAGE_SIZE;
+            int endIdx = Math.min(escrows.size(), startIdx + PAGE_SIZE);
+            List<EscrowDetails> pageSlice = startIdx < escrows.size() ? escrows.subList(startIdx, endIdx) : Collections.emptyList();
+
+            FoliaScheduler.runEntitySync(plugin, player, () -> {
+                if (!player.isOnline()) return;
+                String baseTitle = getGuiTitle("escrow", "§8Escrow Management");
+                String title = totalPages > 1 ? (baseTitle + " §7(" + safePage + "/" + totalPages + ")") : baseTitle;
+                Inventory inv = Bukkit.createInventory(new GUIEscrowHolder(), 36, title);
+
                 int slot = 10;
-                for (EscrowDetails esc : escrows) {
+                for (EscrowDetails esc : pageSlice) {
                     if (slot > 16 && slot < 19)
                         slot = 19;
                     if (slot > 25)
@@ -148,7 +174,20 @@ public class EscrowGUIView {
                     inv.setItem(slot++, item);
                 }
 
-                inv.setItem(getSlot("back-item", 31), loadItem("back-item", BARRIER, 0, "§cBack", new String[]{"§7Return to the dashboard"}, null));
+                if (safePage > 1) {
+                    inv.setItem(PREV_SLOT, createGuiItem(ARROW, 1, (short) 0,
+                            Vault.getMessage("gui.previous-page", "&e◀ Previous Page"),
+                            "§7Page " + (safePage - 1) + "/" + totalPages));
+                }
+                if (safePage < totalPages) {
+                    inv.setItem(NEXT_SLOT, createGuiItem(ARROW, 1, (short) 0,
+                            Vault.getMessage("gui.next-page", "&eNext Page ▶"),
+                            "§7Page " + (safePage + 1) + "/" + totalPages));
+                }
+
+                inv.setItem(getSlot("back-item", 31), loadItem("back-item", BARRIER, 0,
+                        Vault.getMessage("gui.back", "&cBack"),
+                        new String[]{Vault.getMessage("gui.back-lore", "&7Return to the dashboard")}, null));
                 fillBorder(inv);
                 player.openInventory(inv);
             });
@@ -157,7 +196,17 @@ public class EscrowGUIView {
 
     public void handleClick(Player player, int slot, InventoryClickEvent event, VaultXGUI gui) {
         if (slot == getSlot("back-item", 31)) {
+            playerPages.remove(player.getUniqueId());
             gui.openDashboard(player);
+            return;
+        }
+        int currentPage = playerPages.getOrDefault(player.getUniqueId(), 1);
+        if (slot == PREV_SLOT && currentPage > 1) {
+            openEscrow(player, currentPage - 1);
+            return;
+        }
+        if (slot == NEXT_SLOT) {
+            openEscrow(player, currentPage + 1);
             return;
         }
 
@@ -165,11 +214,15 @@ public class EscrowGUIView {
         if (escrowManager == null)
             return;
 
-        // Fetch escrows again to align with the slot
+        // Fetch escrows again to align with the slot on the current page
         escrowManager.listEscrows(player).thenAccept(escrows -> {
-            FoliaScheduler.runSync(plugin, () -> {
+            int startIdx = (currentPage - 1) * PAGE_SIZE;
+            int endIdx = Math.min(escrows.size(), startIdx + PAGE_SIZE);
+            List<EscrowDetails> pageSlice = startIdx < escrows.size() ? escrows.subList(startIdx, endIdx) : Collections.emptyList();
+
+            FoliaScheduler.runEntitySync(plugin, player, () -> {
                 int listSlot = 10;
-                for (EscrowDetails esc : escrows) {
+                for (EscrowDetails esc : pageSlice) {
                     if (listSlot > 16 && listSlot < 19)
                         listSlot = 19;
                     if (listSlot > 25)
@@ -182,25 +235,34 @@ public class EscrowGUIView {
                                 if (event.isLeftClick()) {
                                     // Release escrow
                                     escrowManager.releaseEscrow(esc.id, player).thenAccept(res -> {
-                                        player.sendMessage(
-                                                res.success ? "§a§l✔ §a" + res.message : "§c§l❌ §c" + res.message);
-                                        FoliaScheduler.runSync(plugin, () -> openEscrow(player));
+                                        FoliaScheduler.runEntitySync(plugin, player, () -> {
+                                            if (!player.isOnline()) return;
+                                            player.sendMessage(
+                                                    res.success ? "§a§l✔ §a" + res.message : "§c§l❌ §c" + res.message);
+                                            openEscrow(player);
+                                        });
                                     });
                                 } else {
                                     // Refund escrow
                                     escrowManager.refundEscrow(esc.id, player).thenAccept(res -> {
-                                        player.sendMessage(
-                                                res.success ? "§a§l✔ §a" + res.message : "§c§l❌ §c" + res.message);
-                                        FoliaScheduler.runSync(plugin, () -> openEscrow(player));
+                                        FoliaScheduler.runEntitySync(plugin, player, () -> {
+                                            if (!player.isOnline()) return;
+                                            player.sendMessage(
+                                                    res.success ? "§a§l✔ §a" + res.message : "§c§l❌ §c" + res.message);
+                                            openEscrow(player);
+                                        });
                                     });
                                 }
                             } else {
                                 if (event.isLeftClick()) {
                                     // Receiver refund request (return to sender)
                                     escrowManager.refundEscrow(esc.id, player).thenAccept(res -> {
-                                        player.sendMessage(
-                                                res.success ? "§a§l✔ §a" + res.message : "§c§l❌ §c" + res.message);
-                                        FoliaScheduler.runSync(plugin, () -> openEscrow(player));
+                                        FoliaScheduler.runEntitySync(plugin, player, () -> {
+                                            if (!player.isOnline()) return;
+                                            player.sendMessage(
+                                                    res.success ? "§a§l✔ §a" + res.message : "§c§l❌ §c" + res.message);
+                                            openEscrow(player);
+                                        });
                                     });
                                 }
                             }

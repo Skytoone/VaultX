@@ -62,9 +62,9 @@ public class VaultTransactionBuilder {
      * @return Future containing EconomyResponse
      */
     public CompletableFuture<EconomyResponse> executeAsync() {
-        if (amount <= 0) {
+        if (Double.isNaN(amount) || Double.isInfinite(amount) || amount <= 0) {
             return CompletableFuture.completedFuture(
-                    new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Transaction amount must be strictly greater than zero.")
+                    new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Transaction amount must be a finite number strictly greater than zero.")
             );
         }
 
@@ -76,6 +76,16 @@ public class VaultTransactionBuilder {
 
             MultiCurrencyEconomy econ = multiEconOpt.get();
 
+            double netReceiveAmount = amount;
+            if (applyTax) {
+                double taxRatePercent = VaultXHook.getInflationAPI()
+                        .map(api -> api.getTransactionTaxRate(currency))
+                        .orElse(0.0);
+                if (taxRatePercent > 0.0 && taxRatePercent < 100.0) {
+                    netReceiveAmount = Math.max(0.0, amount - (amount * (taxRatePercent / 100.0)));
+                }
+            }
+
             if (sender != null) {
                 var withdrawRes = econ.withdrawCurrencyPlayer(sender, currency, amount);
                 if (!withdrawRes.transactionSuccess()) {
@@ -83,8 +93,8 @@ public class VaultTransactionBuilder {
                 }
             }
 
-            if (receiver != null) {
-                var depositRes = econ.depositCurrencyPlayer(receiver, currency, amount);
+            if (receiver != null && netReceiveAmount > 0.0) {
+                var depositRes = econ.depositCurrencyPlayer(receiver, currency, netReceiveAmount);
                 if (!depositRes.transactionSuccess()) {
                     // Rollback sender if deposit fails
                     if (sender != null) {
@@ -95,7 +105,7 @@ public class VaultTransactionBuilder {
             }
 
             double newBal = sender != null ? econ.getCurrencyBalance(sender, currency) : (receiver != null ? econ.getCurrencyBalance(receiver, currency) : 0);
-            return new EconomyResponse(amount, newBal, EconomyResponse.ResponseType.SUCCESS, reason);
+            return new EconomyResponse(netReceiveAmount, newBal, EconomyResponse.ResponseType.SUCCESS, reason);
         });
     }
 }

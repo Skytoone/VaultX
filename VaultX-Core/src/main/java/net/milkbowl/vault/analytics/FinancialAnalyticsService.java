@@ -139,6 +139,11 @@ public class FinancialAnalyticsService {
                         plugin.getLogger().info("[Vault Failover] Pruned " + deletedAudits + " old security audit records.");
                     }
                 }
+                pruneOldTable(conn, "DELETE FROM active_checks WHERE status != 'ACTIVE' AND (created_at = 0 OR created_at < ?)", cutOffTime, "completed/expired checks");
+                pruneOldTable(conn, "DELETE FROM local_escrows WHERE status != 'PENDING' AND timeout_at < ?", cutOffTime, "finished escrows");
+                pruneOldTable(conn, "DELETE FROM local_auctions WHERE is_closed = 1 AND expires_at_ms < ?", cutOffTime, "closed auctions");
+                pruneOldTable(conn, "DELETE FROM multisig_transactions WHERE status != 'PENDING' AND expires_at < ?", cutOffTime, "archived multi-sig transactions");
+                pruneOldTable(conn, "DELETE FROM smart_contracts WHERE status != 'ACTIVE' AND expires_at < ?", cutOffTime, "archived smart contracts");
             }, "Failed to prune old history records");
         }
 
@@ -155,6 +160,18 @@ public class FinancialAnalyticsService {
                     }
                 }
             }, "Failed to prune expired mailbox records");
+        }
+    }
+
+    private void pruneOldTable(java.sql.Connection conn, String sql, long cutoffMs, String label) {
+        try (PreparedStatement pstmt = conn.prepareStatement(sql)) {
+            pstmt.setLong(1, cutoffMs);
+            int deleted = pstmt.executeUpdate();
+            if (deleted > 0) {
+                plugin.getLogger().info("[Vault Failover] Pruned " + deleted + " old " + label + ".");
+            }
+        } catch (SQLException ignored) {
+            // Table may not exist yet or schema differs; fail safely
         }
     }
 }

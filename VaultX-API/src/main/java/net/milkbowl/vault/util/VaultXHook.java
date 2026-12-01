@@ -39,4 +39,9 @@ public final class VaultXHook {
     public static Optional<VaultTaxAPI> getTaxAPI() { return fr.skynex.vaultx.util.VaultXHook.getTaxAPI(); }
     public static Optional<VaultCreditAPI> getCreditAPI() { return fr.skynex.vaultx.util.VaultXHook.getCreditAPI(); }
     public static Optional<VaultSnapshotAPI> getSnapshotAPI() { return fr.skynex.vaultx.util.VaultXHook.getSnapshotAPI(); }
+    public static Optional<VaultMultiSigAPI> getMultiSigAPI() { return fr.skynex.vaultx.util.VaultXHook.getMultiSigAPI(); }
+    public static Optional<VaultAMMExchangeAPI> getAMMExchangeAPI() { return fr.skynex.vaultx.util.VaultXHook.getAMMExchangeAPI(); }
+    public static Optional<VaultSmartContractAPI> getSmartContractAPI() { return fr.skynex.vaultx.util.VaultXHook.getSmartContractAPI(); }
+    public static Optional<VaultStandingOrderAPI> getStandingOrderAPI() { return fr.skynex.vaultx.util.VaultXHook.getStandingOrderAPI(); }
+    public static Optional<VaultCashbackLoyaltyAPI> getCashbackLoyaltyAPI() { return fr.skynex.vaultx.util.VaultXHook.getCashbackLoyaltyAPI(); }
 }

@@ -16,11 +16,19 @@ public class VaultStockPriceChangeEvent extends Event {
     private final double percentageChange;
 
     public VaultStockPriceChangeEvent(String stockSymbol, double oldPrice, double newPrice) {
-        super(false);
+        super(isAsyncCurrentThread());
         this.stockSymbol = stockSymbol;
         this.oldPrice = oldPrice;
         this.newPrice = newPrice;
         this.percentageChange = oldPrice > 0 ? ((newPrice - oldPrice) / oldPrice) * 100.0 : 0.0;
+    }
+
+    private static boolean isAsyncCurrentThread() {
+        try {
+            return !org.bukkit.Bukkit.isPrimaryThread();
+        } catch (Throwable ignored) {
+            return true;
+        }
     }
 
     public String getStockSymbol() {

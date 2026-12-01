@@ -30,7 +30,11 @@ public class VaultPreTransactionEvent extends Event implements Cancellable {
     }
 
     public VaultPreTransactionEvent(OfflinePlayer player, OfflinePlayer targetPlayer, double amount, String currency, TransactionType type, String callerPlugin) {
-        super(false); // Synchronous
+        this(player, targetPlayer, amount, currency, type, callerPlugin, isAsyncCurrentThread());
+    }
+
+    public VaultPreTransactionEvent(OfflinePlayer player, OfflinePlayer targetPlayer, double amount, String currency, TransactionType type, String callerPlugin, boolean async) {
+        super(async);
         this.player = player;
         this.playerName = player != null ? player.getName() : null;
         this.targetPlayer = targetPlayer;
@@ -39,6 +43,14 @@ public class VaultPreTransactionEvent extends Event implements Cancellable {
         this.currency = currency != null ? currency : "default";
         this.type = type;
         this.callerPlugin = callerPlugin != null ? callerPlugin : "VaultX";
+    }
+
+    private static boolean isAsyncCurrentThread() {
+        try {
+            return !org.bukkit.Bukkit.isPrimaryThread();
+        } catch (Throwable ignored) {
+            return true;
+        }
     }
 
     public VaultPreTransactionEvent(OfflinePlayer player, double amount, String currency, TransactionType type, String callerPlugin) {

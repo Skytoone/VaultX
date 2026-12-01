@@ -28,6 +28,11 @@ import net.milkbowl.vault.economy.VaultStakingAPI;
 import net.milkbowl.vault.economy.VaultTaxAPI;
 import net.milkbowl.vault.economy.VaultCreditAPI;
 import net.milkbowl.vault.economy.VaultSnapshotAPI;
+import net.milkbowl.vault.economy.VaultMultiSigAPI;
+import net.milkbowl.vault.economy.VaultAMMExchangeAPI;
+import net.milkbowl.vault.economy.VaultSmartContractAPI;
+import net.milkbowl.vault.economy.VaultStandingOrderAPI;
+import net.milkbowl.vault.economy.VaultCashbackLoyaltyAPI;
 
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.RegisteredServiceProvider;
@@ -59,6 +64,10 @@ public final class VaultXHook {
      * @return VaultX VaultAsyncEconomy provider instance if available.
      */
     public static Optional<VaultAsyncEconomy> getAsyncEconomy() {
+        RegisteredServiceProvider<VaultAsyncEconomy> rsp = Bukkit.getServicesManager().getRegistration(VaultAsyncEconomy.class);
+        if (rsp != null && rsp.getProvider() != null) {
+            return Optional.of(rsp.getProvider());
+        }
         return getEconomy().filter(e -> e instanceof VaultAsyncEconomy).map(e -> (VaultAsyncEconomy) e);
     }
 
@@ -259,6 +268,46 @@ public final class VaultXHook {
      */
     public static Optional<VaultSnapshotAPI> getSnapshotAPI() {
         RegisteredServiceProvider<VaultSnapshotAPI> rsp = Bukkit.getServicesManager().getRegistration(VaultSnapshotAPI.class);
+        return rsp != null ? Optional.ofNullable(rsp.getProvider()) : Optional.empty();
+    }
+
+    /**
+     * @return VaultX VaultMultiSigAPI service provider if available.
+     */
+    public static Optional<VaultMultiSigAPI> getMultiSigAPI() {
+        RegisteredServiceProvider<VaultMultiSigAPI> rsp = Bukkit.getServicesManager().getRegistration(VaultMultiSigAPI.class);
+        return rsp != null ? Optional.ofNullable(rsp.getProvider()) : Optional.empty();
+    }
+
+    /**
+     * @return VaultX VaultAMMExchangeAPI service provider if available.
+     */
+    public static Optional<VaultAMMExchangeAPI> getAMMExchangeAPI() {
+        RegisteredServiceProvider<VaultAMMExchangeAPI> rsp = Bukkit.getServicesManager().getRegistration(VaultAMMExchangeAPI.class);
+        return rsp != null ? Optional.ofNullable(rsp.getProvider()) : Optional.empty();
+    }
+
+    /**
+     * @return VaultX VaultSmartContractAPI service provider if available.
+     */
+    public static Optional<VaultSmartContractAPI> getSmartContractAPI() {
+        RegisteredServiceProvider<VaultSmartContractAPI> rsp = Bukkit.getServicesManager().getRegistration(VaultSmartContractAPI.class);
+        return rsp != null ? Optional.ofNullable(rsp.getProvider()) : Optional.empty();
+    }
+
+    /**
+     * @return VaultX VaultStandingOrderAPI service provider if available.
+     */
+    public static Optional<VaultStandingOrderAPI> getStandingOrderAPI() {
+        RegisteredServiceProvider<VaultStandingOrderAPI> rsp = Bukkit.getServicesManager().getRegistration(VaultStandingOrderAPI.class);
+        return rsp != null ? Optional.ofNullable(rsp.getProvider()) : Optional.empty();
+    }
+
+    /**
+     * @return VaultX VaultCashbackLoyaltyAPI service provider if available.
+     */
+    public static Optional<VaultCashbackLoyaltyAPI> getCashbackLoyaltyAPI() {
+        RegisteredServiceProvider<VaultCashbackLoyaltyAPI> rsp = Bukkit.getServicesManager().getRegistration(VaultCashbackLoyaltyAPI.class);
         return rsp != null ? Optional.ofNullable(rsp.getProvider()) : Optional.empty();
     }
 }
