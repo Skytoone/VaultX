@@ -70,6 +70,30 @@ public class MailboxRepository {
         }, "Failed to claim mail");
     }
 
+    /**
+     * Atomically transitions a PENDING mail record to CLAIMED.
+     * Returns true only if this caller transitioned the row (prevents multi-server duplication).
+     */
+    public boolean claimMailAtomic(int mailId) {
+        String query = "UPDATE player_mailbox SET status = 'CLAIMED' WHERE id = ? AND status = 'PENDING'";
+        return dbManager.executeDatabaseQuery(conn -> {
+            try (PreparedStatement pstmt = conn.prepareStatement(query)) {
+                pstmt.setInt(1, mailId);
+                return pstmt.executeUpdate() > 0;
+            }
+        }, false, "Failed to atomically claim mail");
+    }
+
+    public void unclaimMail(int mailId) {
+        String query = "UPDATE player_mailbox SET status = 'PENDING' WHERE id = ?";
+        dbManager.executeDatabaseOperation(conn -> {
+            try (PreparedStatement pstmt = conn.prepareStatement(query)) {
+                pstmt.setInt(1, mailId);
+                pstmt.executeUpdate();
+            }
+        }, "Failed to revert mail claim");
+    }
+
     public void deleteMail(int mailId) {
         String query = "DELETE FROM player_mailbox WHERE id = ?";
         dbManager.executeDatabaseOperation(conn -> {

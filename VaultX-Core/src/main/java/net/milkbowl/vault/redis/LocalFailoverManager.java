@@ -448,6 +448,14 @@ public class LocalFailoverManager {
         getMailboxRepository().claimMail(mailId);
     }
 
+    public boolean claimMailAtomic(int mailId) {
+        return getMailboxRepository().claimMailAtomic(mailId);
+    }
+
+    public void unclaimMail(int mailId) {
+        getMailboxRepository().unclaimMail(mailId);
+    }
+
     public void deleteMail(int mailId) {
         getMailboxRepository().deleteMail(mailId);
     }

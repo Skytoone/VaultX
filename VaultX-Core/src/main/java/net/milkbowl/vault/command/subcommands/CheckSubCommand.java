@@ -84,12 +84,33 @@ public class CheckSubCommand implements SubCommand {
 
         String currency = args.length >= 4 ? args[3] : "default";
 
+        if (econ == null) {
+            player.sendMessage(parent.getMsg("general.economy-not-found", "§cNo economy provider is registered!"));
+            return true;
+        }
+        net.milkbowl.vault.redis.LocalFailoverManager fm = Vault.getFailoverManager();
+        if (fm == null) {
+            player.sendMessage(parent.getMsg("commands.check.database-error", "§cDatabase communication error."));
+            return true;
+        }
+
         double totalRequired = amount + (currency.equalsIgnoreCase("default") ? creationFee : 0);
-        double balance = 0;
+        double balance;
         if (currency.equalsIgnoreCase("default")) {
-            balance = econ != null ? econ.getBalance(player) : 0;
-        } else if (econ instanceof MultiCurrencyEconomy) {
-            balance = ((MultiCurrencyEconomy) econ).getCurrencyBalance(player, currency);
+            balance = econ.getBalance(player);
+        } else if (econ instanceof MultiCurrencyEconomy mcEcon) {
+            boolean known = false;
+            for (String c : mcEcon.getCurrencies()) {
+                if (c != null && c.equalsIgnoreCase(currency)) {
+                    known = true;
+                    break;
+                }
+            }
+            if (!known) {
+                player.sendMessage(parent.getMsg("commands.check.unsupported-currency", "§cThis currency is not supported."));
+                return true;
+            }
+            balance = mcEcon.getCurrencyBalance(player, currency);
         } else {
             player.sendMessage(parent.getMsg("commands.check.unsupported-currency", "§cThis currency is not supported."));
             return true;
@@ -114,10 +135,7 @@ public class CheckSubCommand implements SubCommand {
         }
 
         String checkId = UUID.randomUUID().toString();
-        net.milkbowl.vault.redis.LocalFailoverManager fm = Vault.getFailoverManager();
-        if (fm != null) {
-            fm.saveCheck(checkId, amount, currency, player.getUniqueId());
-        }
+        fm.saveCheck(checkId, amount, currency, player.getUniqueId());
 
         ItemStack item = new ItemStack(Material.PAPER, 1);
         ItemMeta meta = item.getItemMeta();
@@ -145,13 +163,24 @@ public class CheckSubCommand implements SubCommand {
         String formatted = currency.equalsIgnoreCase("default")
                 ? (econ != null ? econ.format(amount) : String.valueOf(amount))
                 : String.format("%.2f %s", amount, parent.getCurrencyDisplayName(currency));
-        player.sendMessage(parent.getMsg("commands.check.write-success", "§a§l✔ §aYou signed a check of §e%amount%&a!")
+        player.sendMessage(parent.getMsg("commands.check.write-success", "§a§l✔ §aYou signed a check of §e%amount%§a!")
                 .replace("%amount%", formatted));
         return true;
     }
 
     @Override
     public List<String> tabComplete(CommandSender sender, String label, String[] args) {
+        if (args.length == 2) {
+            return Collections.singletonList("write").stream()
+                    .filter(s -> s.startsWith(args[1].toLowerCase()))
+                    .collect(java.util.stream.Collectors.toList());
+        } else if (args.length == 3 && args[1].equalsIgnoreCase("write")) {
+            return Arrays.asList("100", "500", "1000");
+        } else if (args.length == 4 && args[1].equalsIgnoreCase("write") && parent.getEconomy() != null) {
+            return parent.getCurrencies(parent.getEconomy()).stream()
+                    .filter(c -> c.toLowerCase().startsWith(args[3].toLowerCase()))
+                    .collect(java.util.stream.Collectors.toList());
+        }
         return Collections.emptyList();
     }
 }
