@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.LongAdder;
 
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
@@ -45,11 +45,14 @@ public class BalanceCacheManager {
 
     private final Map<UUID, Long> negativeAccountCache = new ConcurrentHashMap<>();
 
+    private static final int MAX_OFFLINE_CACHE_SIZE = 5000;
+    private static final int MAX_NEGATIVE_CACHE_SIZE = 5000;
+
     private final Map<UUID, RateLimitState> rateLimitMap = new ConcurrentHashMap<>();
     private final java.util.Set<UUID> onlinePlayers = ConcurrentHashMap.newKeySet();
 
-    private final AtomicLong cacheHits = new AtomicLong(0);
-    private final AtomicLong cacheMisses = new AtomicLong(0);
+    private final LongAdder cacheHits = new LongAdder();
+    private final LongAdder cacheMisses = new LongAdder();
 
     private final BukkitTask cleanupTask;
 
@@ -111,19 +114,19 @@ public class BalanceCacheManager {
     }
 
     public long getCacheHits() {
-        return cacheHits.get();
+        return cacheHits.sum();
     }
 
     public long getCacheMisses() {
-        return cacheMisses.get();
+        return cacheMisses.sum();
     }
 
     public void recordHit() {
-        cacheHits.incrementAndGet();
+        cacheHits.increment();
     }
 
     public void recordMiss() {
-        cacheMisses.incrementAndGet();
+        cacheMisses.increment();
     }
 
     public Map<UUID, Map<String, CacheEntry>> getBalanceCache() {
@@ -144,6 +147,7 @@ public class BalanceCacheManager {
         UUID uuid = player.getUniqueId();
         long now = System.currentTimeMillis();
         boolean[] isLimited = new boolean[1];
+        int[] newlyExceededCount = new int[1];
 
         rateLimitMap.compute(uuid, (key, state) -> {
             if (state != null && state.blockUntil() > 0) {
@@ -158,18 +162,22 @@ public class BalanceCacheManager {
             int newCount = state.count() + 1;
             if (newCount > maxTps) {
                 long blockedUntil = now + (cooldownSeconds * 1000L);
-                if (player.isOnline() && player.getPlayer() != null) {
-                    plugin.getLogger().warning("[Vault Security] Player " + player.getName()
-                            + " exceeded transaction rate limit! Blocked for " + cooldownSeconds + "s.");
-                }
-                if (net.milkbowl.vault.Vault.getFirewall() != null) {
-                    net.milkbowl.vault.Vault.getFirewall().notifyRateLimit(player, newCount, maxTps, cooldownSeconds);
-                }
                 isLimited[0] = true;
+                newlyExceededCount[0] = newCount;
                 return new RateLimitState(state.windowStart(), newCount, blockedUntil);
             }
             return new RateLimitState(state.windowStart(), newCount, 0L);
         });
+
+        if (newlyExceededCount[0] > 0) {
+            if (player.isOnline()) {
+                plugin.getLogger().warning("[Vault Security] Player " + player.getName()
+                        + " exceeded transaction rate limit! Blocked for " + cooldownSeconds + "s.");
+            }
+            if (net.milkbowl.vault.Vault.getFirewall() != null) {
+                net.milkbowl.vault.Vault.getFirewall().notifyRateLimit(player, newlyExceededCount[0], maxTps, cooldownSeconds);
+            }
+        }
 
         return isLimited[0];
     }
@@ -275,14 +283,16 @@ public class BalanceCacheManager {
     }
 
     public void updateCacheFromRedis(UUID uuid, String currency, double newBalance) {
-        if (useCache) {
+        if (useCache && uuid != null) {
             String curr = currency == null ? "default" : currency.toLowerCase();
             long now = System.currentTimeMillis();
-            Player onlinePlayer = Bukkit.getPlayer(uuid);
-            if (onlinePlayer != null) {
+            if (onlinePlayers.contains(uuid)) {
                 balanceCache.computeIfAbsent(uuid, k -> new ConcurrentHashMap<>()).put(curr,
                         new CacheEntry(newBalance, now));
             } else {
+                if (offlineBalanceCache.size() >= MAX_OFFLINE_CACHE_SIZE && !offlineBalanceCache.containsKey(uuid)) {
+                    offlineBalanceCache.clear();
+                }
                 offlineBalanceCache.computeIfAbsent(uuid, k -> new ConcurrentHashMap<>()).put(curr,
                         new CacheEntry(newBalance, now));
             }
@@ -376,7 +386,13 @@ public class BalanceCacheManager {
             recordMiss();
             double bal = fetcher.get();
             if (bal == 0.0 && !hasPlayedBefore) {
+                if (negativeAccountCache.size() >= MAX_NEGATIVE_CACHE_SIZE && !negativeAccountCache.containsKey(uuid)) {
+                    negativeAccountCache.clear();
+                }
                 negativeAccountCache.put(uuid, now + NEGATIVE_CACHE_TTL_MS);
+            }
+            if (offlineBalanceCache.size() >= MAX_OFFLINE_CACHE_SIZE && !offlineBalanceCache.containsKey(uuid)) {
+                offlineBalanceCache.clear();
             }
             offlineBalanceCache.computeIfAbsent(uuid, k -> new ConcurrentHashMap<>()).put(curr, new CacheEntry(bal, now));
             return bal;

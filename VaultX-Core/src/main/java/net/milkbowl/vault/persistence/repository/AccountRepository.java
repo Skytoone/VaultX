@@ -191,6 +191,22 @@ public class AccountRepository {
         }, 0.0, "Failed to get average account balance");
     }
 
+    public double[] getCurrencySupplyCountAndAvg(String currency) {
+        String query = "SELECT COALESCE(SUM(balance), 0), COUNT(*), COALESCE(AVG(balance), 0) FROM custom_currency_balances WHERE currency = ?";
+        return dbManager.executeDatabaseQuery(conn -> {
+            String targetCurrency = currency != null ? currency.toLowerCase() : "default";
+            try (PreparedStatement pstmt = conn.prepareStatement(query)) {
+                pstmt.setString(1, targetCurrency);
+                try (ResultSet rs = pstmt.executeQuery()) {
+                    if (rs.next()) {
+                        return new double[]{rs.getDouble(1), (double) rs.getInt(2), rs.getDouble(3)};
+                    }
+                }
+            }
+            return new double[]{0.0, 0.0, 0.0};
+        }, new double[]{0.0, 0.0, 0.0}, "Failed to get currency stats");
+    }
+
     public double getTotalCurrencyBalanceSum(String currency) {
         return getTotalMoneySupply(currency);
     }
@@ -289,28 +305,37 @@ public class AccountRepository {
         }
 
         String query = "SELECT c.uuid, c.balance, u.name FROM custom_currency_balances c LEFT JOIN local_uuid_cache u ON c.uuid = u.uuid WHERE c.currency = ? AND c.balance > 0 ORDER BY c.balance DESC LIMIT ?";
-        List<VaultRedisManager.LeaderboardEntry> result = dbManager.executeDatabaseQuery(conn -> {
-            List<VaultRedisManager.LeaderboardEntry> list = new ArrayList<>();
+        record RawRow(UUID uuid, double balance, String name) {}
+        List<RawRow> rows = dbManager.executeDatabaseQuery(conn -> {
+            List<RawRow> list = new ArrayList<>();
             try (PreparedStatement pstmt = conn.prepareStatement(query)) {
                 pstmt.setString(1, (currency == null ? "default" : currency).toLowerCase());
                 pstmt.setInt(2, limit);
                 try (ResultSet rs = pstmt.executeQuery()) {
                     while (rs.next()) {
-                        UUID uuid = UUID.fromString(rs.getString("uuid"));
-                        double balance = rs.getDouble("balance");
-                        String name = rs.getString("name");
-                        if (name == null || name.isEmpty()) {
-                            name = UUIDCache.getName(uuid);
-                        }
-                        if (name == null || name.isEmpty()) {
-                            name = "Unknown";
-                        }
-                        list.add(new VaultRedisManager.LeaderboardEntry(name, balance));
+                        list.add(new RawRow(
+                                UUID.fromString(rs.getString("uuid")),
+                                rs.getDouble("balance"),
+                                rs.getString("name")
+                        ));
                     }
                 }
             }
             return list;
         }, new ArrayList<>(), "Failed to get local leaderboard");
+
+        // Resolve missing names outside the JDBC connection scope
+        List<VaultRedisManager.LeaderboardEntry> result = new ArrayList<>(rows.size());
+        for (RawRow row : rows) {
+            String name = row.name();
+            if (name == null || name.isEmpty()) {
+                name = UUIDCache.getName(row.uuid());
+            }
+            if (name == null || name.isEmpty()) {
+                name = "Unknown";
+            }
+            result.add(new VaultRedisManager.LeaderboardEntry(name, row.balance()));
+        }
         localLeaderboardCache.put(cacheKey, new CachedLeaderboard(now, result));
         return result;
     }

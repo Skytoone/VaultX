@@ -219,10 +219,11 @@ public class LocalFailoverManager {
     }
 
     public LocalCurrencyStats getLocalCurrencyStats(String currency) {
+        double[] stats = getAccountRepository().getCurrencySupplyCountAndAvg(currency);
         return new LocalCurrencyStats(
-                getTotalMoneySupply(currency),
-                0,
-                getAverageAccountBalance(currency),
+                stats[0],
+                (int) stats[1],
+                stats[2],
                 getTransactionVolume24h(currency)
         );
     }

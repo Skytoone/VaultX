@@ -437,10 +437,9 @@ public class AuditRepository {
     }
 
     public void saveLocalEscrow(String id, UUID sender, UUID receiver, double amount, String currency, String status, long timeoutAt) {
-        String query = dbManager.isPostgreSQL() ?
-                "INSERT INTO local_escrows (id, sender, receiver, amount, currency, status, timeout_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, timeout_at = EXCLUDED.timeout_at" :
-                (dbManager.isMySQL() ? "INSERT INTO local_escrows (id, sender, receiver, amount, currency, status, timeout_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE status = VALUES(status), timeout_at = VALUES(timeout_at)" :
-                        "REPLACE INTO local_escrows (id, sender, receiver, amount, currency, status, timeout_at) VALUES (?, ?, ?, ?, ?, ?, ?)");
+        String query = dbManager.isMySQL()
+                ? "INSERT INTO local_escrows (id, sender, receiver, amount, currency, status, timeout_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE status = VALUES(status), timeout_at = VALUES(timeout_at)"
+                : "INSERT INTO local_escrows (id, sender, receiver, amount, currency, status, timeout_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, timeout_at = EXCLUDED.timeout_at";
         dbManager.executeDatabaseOperation(conn -> {
             try (PreparedStatement pstmt = conn.prepareStatement(query)) {
                 pstmt.setString(1, id);
