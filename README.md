@@ -41,7 +41,7 @@ Add the JitPack repository and the `VaultX-API` dependency:
     <dependency>
         <groupId>com.github.Skytoone</groupId>
         <artifactId>VaultX-API</artifactId>
-        <version>1.1.2</version> <!-- Replace with desired tag or release version -->
+        <version>1.1.4</version> <!-- Replace with desired tag or release version -->
         <scope>provided</scope>
     </dependency>
 </dependencies>
@@ -56,7 +56,7 @@ repositories {
 }
 
 dependencies {
-    compileOnly 'com.github.Skytoone:VaultX-API:1.1.2'
+    compileOnly 'com.github.Skytoone:VaultX-API:1.1.4'
 }
 ```
 
