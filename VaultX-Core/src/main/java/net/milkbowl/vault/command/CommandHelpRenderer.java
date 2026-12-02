@@ -63,6 +63,10 @@ public class CommandHelpRenderer {
                             .replace("%label%", label));
             sender.sendMessage(command.getMsg("commands.help.admin-report",
                     "§d/%label% admin report [days] §7- Inflation analysis report").replace("%label%", label));
+            sender.sendMessage(command.getMsg("commands.help.admin-rollback",
+                    "§d/%label% rollback <player> <duration> [currency] [--dry-run] [--chain] §7- Anti-dupe rollback").replace("%label%", label));
+            sender.sendMessage(command.getMsg("commands.help.admin-trace",
+                    "§d/%label% trace <player> [duration] [depth] [--freeze] §7- Trace outgoing money flows").replace("%label%", label));
         }
         sender.sendMessage(
                 command.getMsg("commands.help.footer", "§b§l================================").replace("%label%", label));

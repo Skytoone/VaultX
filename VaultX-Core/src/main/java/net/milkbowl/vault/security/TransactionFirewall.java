@@ -404,7 +404,7 @@ public class TransactionFirewall implements VaultFirewallAPI {
             
             double currentSupply = 0.0;
             if (redisOnline) {
-                net.milkbowl.vault.redis.VaultRedisManager.CurrencyStats stats = redis.getGlobalCurrencyStats("default");
+                net.milkbowl.vault.model.LocalCurrencyStats stats = redis.getGlobalCurrencyStats("default");
                 if (stats != null) {
                     currentSupply = stats.totalMoney;
                 }

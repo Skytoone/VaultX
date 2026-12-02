@@ -80,7 +80,7 @@ public class StatsSubCommand implements SubCommand {
 
             for (String currency : currencies) {
                 if (redisOnline) {
-                    net.milkbowl.vault.redis.VaultRedisManager.CurrencyStats stats = redis.getGlobalCurrencyStats(currency);
+                    net.milkbowl.vault.model.LocalCurrencyStats stats = redis.getGlobalCurrencyStats(currency);
                     if (stats != null) {
                         String totalStr = econ != null ? econ.format(stats.totalMoney) : String.format("%.2f", stats.totalMoney);
                         String avgStr = econ != null ? econ.format(stats.averageBalance) : String.format("%.2f", stats.averageBalance);
@@ -157,9 +157,9 @@ public class StatsSubCommand implements SubCommand {
 
             for (String currency : currencies) {
                 if (redisOnline) {
-                    net.milkbowl.vault.redis.VaultRedisManager.CurrencyStats stats = redis.getGlobalCurrencyStats(currency);
+                    net.milkbowl.vault.model.LocalCurrencyStats stats = redis.getGlobalCurrencyStats(currency);
                     if (stats != null) {
-                        currencyStats.put(currency, new net.milkbowl.vault.model.LocalCurrencyStats(stats.totalMoney, stats.accountsCount, stats.averageBalance));
+                        currencyStats.put(currency, stats);
                     } else {
                         currencyStats.put(currency, fm.getLocalCurrencyStats(currency));
                     }

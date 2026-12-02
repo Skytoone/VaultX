@@ -15,7 +15,6 @@ import net.milkbowl.vault.economy.MultiCurrencyEconomy;
 import net.milkbowl.vault.redis.LocalFailoverManager;
 import net.milkbowl.vault.model.LocalCurrencyStats;
 import net.milkbowl.vault.redis.VaultRedisManager;
-import net.milkbowl.vault.redis.VaultRedisManager.CurrencyStats;
 import net.milkbowl.vault.redis.VaultRedisManager.LeaderboardEntry;
 import net.milkbowl.vault.util.FoliaScheduler;
 import net.milkbowl.vault.util.VaultXGUI;
@@ -57,9 +56,9 @@ public class AdminStatsGUIView {
 
             for (String curr : currenciesList) {
                 if (redisOnline) {
-                    CurrencyStats stats = redis.getGlobalCurrencyStats(curr);
+                    LocalCurrencyStats stats = redis.getGlobalCurrencyStats(curr);
                     if (stats != null) {
-                        currencyStats.put(curr, new LocalCurrencyStats(stats.totalMoney, stats.accountsCount, stats.averageBalance));
+                        currencyStats.put(curr, stats);
                     } else {
                         currencyStats.put(curr, fm.getLocalCurrencyStats(curr));
                     }

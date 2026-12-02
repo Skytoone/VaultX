@@ -486,19 +486,7 @@ public class VaultRedisManager {
         return failoverManager.getCustomCurrencyBalance(uuid, currency);
     }
 
-    public static class CurrencyStats {
-        public final double totalMoney;
-        public final long accountsCount;
-        public final double averageBalance;
-
-        public CurrencyStats(double totalMoney, long accountsCount, double averageBalance) {
-            this.totalMoney = totalMoney;
-            this.accountsCount = accountsCount;
-            this.averageBalance = averageBalance;
-        }
-    }
-
-    public CurrencyStats getGlobalCurrencyStats(String currency) {
+    public net.milkbowl.vault.model.LocalCurrencyStats getGlobalCurrencyStats(String currency) {
         if (!isOnline()) {
             return null;
         }
@@ -514,7 +502,7 @@ public class VaultRedisManager {
             if (countStr != null && totalStr != null) {
                 long count = Long.parseLong(countStr);
                 double total = Double.parseDouble(totalStr);
-                return new CurrencyStats(total, count, count == 0 ? 0.0 : total / count);
+                return new net.milkbowl.vault.model.LocalCurrencyStats(total, (int) count, count == 0 ? 0.0 : total / count, 0.0);
             }
 
             // Fallback (auto-healing / first time seeding) using cursor-based ZSCAN
@@ -538,7 +526,7 @@ public class VaultRedisManager {
             p.set(totalMoneyKey, String.valueOf(total));
             p.sync();
 
-            return new CurrencyStats(total, count, count == 0 ? 0.0 : total / count);
+            return new net.milkbowl.vault.model.LocalCurrencyStats(total, (int) count, count == 0 ? 0.0 : total / count, 0.0);
         } catch (Exception e) {
             plugin.getLogger().warning(
                     "[VaultRedis] Failed to get global stats for currency " + currency + ": " + e.getMessage());
