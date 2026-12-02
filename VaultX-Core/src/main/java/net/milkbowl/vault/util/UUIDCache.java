@@ -19,8 +19,8 @@ public class UUIDCache implements Listener {
     private static final Map<UUID, String> uuidToName = new ConcurrentHashMap<>();
     private static final Map<UUID, String> uuidStringCache = new ConcurrentHashMap<>();
     private static final Map<String, Long> negativeCache = new ConcurrentHashMap<>();
-    private static final java.util.Queue<String> accessOrderNameQueue = new java.util.concurrent.ConcurrentLinkedQueue<>();
-    private static final java.util.Queue<UUID> accessOrderUuidQueue = new java.util.concurrent.ConcurrentLinkedQueue<>();
+    private static final java.util.Deque<String> accessOrderNameQueue = new java.util.ArrayDeque<>();
+    private static final java.util.Deque<UUID> accessOrderUuidQueue = new java.util.ArrayDeque<>();
 
     public static String stringify(UUID uuid) {
         if (uuid == null) return null;
@@ -31,7 +31,7 @@ public class UUIDCache implements Listener {
     }
     private static final long NEGATIVE_CACHE_EXPIRATION_MS = 300000;
     private static final int MAX_NEGATIVE_CACHE_SIZE = 2000;
-    private static boolean enabled = false;
+    private static volatile boolean enabled = false;
 
     private static Plugin pluginInstance;
     private static UUIDCache registeredListenerInstance = null;
@@ -234,25 +234,29 @@ public class UUIDCache implements Listener {
     @SuppressWarnings("deprecation")
     public static OfflinePlayer getOfflinePlayerFast(String name) {
         if (name == null || name.isEmpty()) return null;
+        String lowerName = name.toLowerCase(java.util.Locale.ROOT);
         if (enabled) {
-            Long expire = negativeCache.get(name.toLowerCase());
+            Long expire = negativeCache.get(lowerName);
             if (expire != null) {
                 if (System.currentTimeMillis() < expire) {
                     return null;
                 } else {
-                    negativeCache.remove(name.toLowerCase());
+                    negativeCache.remove(lowerName);
                 }
             }
         }
         Player online = Bukkit.getPlayerExact(name);
         if (online != null) {
             if (enabled) {
-                putCache(online.getName(), online.getUniqueId());
+                UUID onlineUuid = online.getUniqueId();
+                if (!onlineUuid.equals(nameToUuid.get(lowerName))) {
+                    putCache(online.getName(), onlineUuid);
+                }
             }
             return online;
         }
         if (enabled) {
-            UUID cached = nameToUuid.get(name.toLowerCase());
+            UUID cached = nameToUuid.get(lowerName);
             if (cached != null) {
                 return Bukkit.getOfflinePlayer(cached);
             }
@@ -314,8 +318,8 @@ public class UUIDCache implements Listener {
                     putNegativeCache(name);
                 }
             }
+            return op;
         }
-        return Bukkit.isPrimaryThread() ? null : Bukkit.getOfflinePlayer(name);
     }
 
     public static boolean hasPlayedBeforeFast(OfflinePlayer player) {

@@ -59,7 +59,7 @@ public class ServiceRegistry {
     private net.milkbowl.vault.economy.service.AdvancedBankingService advancedBankingService;
     private java.util.concurrent.ExecutorService sharedAsyncExecutor;
 
-    private final List<OptimizedEconomy> wrappedEconomies = Collections.synchronizedList(new ArrayList<>());
+    private final List<OptimizedEconomy> wrappedEconomies = new java.util.concurrent.CopyOnWriteArrayList<>();
 
     public TransactionFirewall getFirewall() {
         return firewall;

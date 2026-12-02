@@ -78,8 +78,19 @@ public class AuditRepository {
 
         if (items == null || items.isEmpty()) return;
 
-        List<Integer> processedIds = new ArrayList<>();
+        // Deduplicate by (uuid, currency) keeping the latest timestamp, while tracking all IDs for deletion
+        java.util.Map<String, PendingSyncItem> latestByKey = new java.util.LinkedHashMap<>();
+        List<Integer> processedIds = new ArrayList<>(items.size());
         for (PendingSyncItem item : items) {
+            processedIds.add(item.id);
+            String dedupKey = item.uuid.toString() + ":" + (item.currency == null ? "default" : item.currency.toLowerCase());
+            PendingSyncItem existing = latestByKey.get(dedupKey);
+            if (existing == null || item.timestamp >= existing.timestamp) {
+                latestByKey.put(dedupKey, item);
+            }
+        }
+
+        for (PendingSyncItem item : latestByKey.values()) {
             long redisTimestamp = redis.getCustomCurrencyTimestamp(item.uuid, item.currency);
             if (item.timestamp >= redisTimestamp) {
                 redis.publishBalanceUpdateDirect(item.uuid, item.currency, item.balance, item.timestamp);
@@ -92,20 +103,27 @@ public class AuditRepository {
                     accountRepo.saveCustomCurrencyBalance(item.uuid, item.currency, redisBalance, redisTimestamp);
                 }
             }
-            processedIds.add(item.id);
         }
 
         if (!processedIds.isEmpty()) {
             dbManager.executeDatabaseOperation(conn -> {
+                boolean autoCommit = conn.getAutoCommit();
+                conn.setAutoCommit(false);
                 try (PreparedStatement delStmt = conn.prepareStatement(deleteQuery)) {
                     for (int id : processedIds) {
                         delStmt.setInt(1, id);
                         delStmt.addBatch();
                     }
                     delStmt.executeBatch();
+                    conn.commit();
+                } catch (java.sql.SQLException e) {
+                    conn.rollback();
+                    throw e;
+                } finally {
+                    conn.setAutoCommit(autoCommit);
                 }
             }, "Error deleting processed pending sync records");
-            plugin.getLogger().info("[Vault Failover] Successfully processed " + processedIds.size() + " queued transactions with Latest-Write-Wins reconciliation.");
+            plugin.getLogger().info("[Vault Failover] Successfully processed " + processedIds.size() + " queued transactions (" + latestByKey.size() + " unique accounts) with Latest-Write-Wins reconciliation.");
         }
     }
 

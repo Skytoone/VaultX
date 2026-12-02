@@ -23,19 +23,21 @@ public class TransactionFirewall implements VaultFirewallAPI {
     private YamlConfiguration frozenConfig;
     private final FirewallWebhookNotifier webhookNotifier;
     private final AnomalyDetector anomalyDetector;
-    private final Object configLock = new Object();
-    private final Object auditLogLock = new Object();
+    private final java.util.concurrent.locks.ReentrantLock configLock = new java.util.concurrent.locks.ReentrantLock();
+    private final java.util.concurrent.locks.ReentrantLock auditLogLock = new java.util.concurrent.locks.ReentrantLock();
+    private static final java.time.format.DateTimeFormatter AUDIT_TIME_FMT =
+            java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
-    private boolean enabled;
-    private double maxSingleTransaction;
-    private boolean autoFreeze;
-    private boolean spikeEnabled;
-    private double spikeFactor;
-    private int timeWindowSeconds;
-    private double minimumThreshold;
-    private double largeTransactionThreshold;
-    private boolean inflationAlertEnabled;
-    private double inflationAlertPercentThreshold;
+    private volatile boolean enabled;
+    private volatile double maxSingleTransaction;
+    private volatile boolean autoFreeze;
+    private volatile boolean spikeEnabled;
+    private volatile double spikeFactor;
+    private volatile int timeWindowSeconds;
+    private volatile double minimumThreshold;
+    private volatile double largeTransactionThreshold;
+    private volatile boolean inflationAlertEnabled;
+    private volatile double inflationAlertPercentThreshold;
 
     private static class SupplySnapshot {
         final long timestamp;
@@ -46,7 +48,7 @@ public class TransactionFirewall implements VaultFirewallAPI {
         }
     }
     private final List<SupplySnapshot> supplySnapshots = new ArrayList<>();
-    private final Set<UUID> frozenPlayers = new ConcurrentSkipListSet<>();
+    private final Set<UUID> frozenPlayers = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private org.bukkit.scheduler.BukkitTask inflationTask;
 
     public TransactionFirewall(Plugin plugin) {
@@ -99,7 +101,8 @@ public class TransactionFirewall implements VaultFirewallAPI {
     }
 
     private void loadFrozenPlayers() {
-        synchronized (configLock) {
+        configLock.lock();
+        try {
             if (!frozenFile.exists()) {
                 frozenConfig = new YamlConfiguration();
                 return;
@@ -111,22 +114,27 @@ public class TransactionFirewall implements VaultFirewallAPI {
                     frozenPlayers.add(UUID.fromString(s));
                 } catch (IllegalArgumentException ignored) {}
             }
+        } finally {
+            configLock.unlock();
         }
     }
 
     private void saveFrozenPlayers() {
-        final List<String> list = new ArrayList<>();
-        for (UUID uuid : frozenPlayers) {
-            list.add(net.milkbowl.vault.util.UUIDCache.stringify(uuid));
-        }
         net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
-            synchronized (configLock) {
+            configLock.lock();
+            try {
+                List<String> list = new ArrayList<>(frozenPlayers.size());
+                for (UUID uuid : frozenPlayers) {
+                    list.add(net.milkbowl.vault.util.UUIDCache.stringify(uuid));
+                }
                 frozenConfig.set("frozen", list);
                 try {
                     frozenConfig.save(frozenFile);
                 } catch (IOException e) {
                     plugin.getLogger().warning("[Vault Security] Failed to save frozen players: " + e.getMessage());
                 }
+            } finally {
+                configLock.unlock();
             }
         });
     }
@@ -243,16 +251,18 @@ public class TransactionFirewall implements VaultFirewallAPI {
         if (player.isOp()) {
             return true;
         }
-        if (player.isOnline() && player.getPlayer() != null) {
-            if (player.getPlayer().hasPermission("vault.firewall.bypass") || player.getPlayer().hasPermission("vault.admin")) {
+        org.bukkit.entity.Player onlinePlayer = player.getPlayer();
+        boolean isOnline = onlinePlayer != null && onlinePlayer.isOnline();
+        if (isOnline) {
+            if (onlinePlayer.hasPermission("vault.firewall.bypass") || onlinePlayer.hasPermission("vault.admin")) {
                 return true;
             }
         }
 
         // 1. Check if frozen
         if (frozenPlayers.contains(player.getUniqueId())) {
-            if (player.isOnline() && player.getPlayer() != null) {
-                player.getPlayer().sendMessage(net.milkbowl.vault.Vault.getMessage("firewall.player-frozen", "&c&l[VaultX] &cYour transactions are frozen by the security systems. Contact an admin."));
+            if (isOnline) {
+                onlinePlayer.sendMessage(net.milkbowl.vault.Vault.getMessage("firewall.player-frozen", "&c&l[VaultX] &cYour transactions are frozen by the security systems. Contact an admin."));
             }
             return false;
         }
@@ -269,7 +279,7 @@ public class TransactionFirewall implements VaultFirewallAPI {
         }
 
         // 3. Spike detection
-        if (spikeEnabled && ("DEPOSIT".equalsIgnoreCase(type) || "WITHDRAW".equalsIgnoreCase(type)) && player.isOnline()) {
+        if (spikeEnabled && ("DEPOSIT".equalsIgnoreCase(type) || "WITHDRAW".equalsIgnoreCase(type)) && isOnline) {
             if (anomalyDetector.isSpikeDetected(player, amount, type, currentBalance, timeWindowSeconds, minimumThreshold, spikeFactor)) {
                 String reason = "Spike detected (" + type.toUpperCase() + ")! Activity exceeded threshold in window (" + timeWindowSeconds + "s)";
                 logAuditAsync(player, amount, "SPIKE_DETECTED", reason);
@@ -322,27 +332,28 @@ public class TransactionFirewall implements VaultFirewallAPI {
                 net.milkbowl.vault.Vault.getFailoverManager().saveSecurityAudit(uuid, name, amount, action, details);
             }
             
-            synchronized (auditLogLock) {
-                try {
-                    if (auditLogFile.exists() && auditLogFile.length() > 10 * 1024 * 1024L) {
-                        File oldFile = new File(auditLogFile.getParentFile(), "security_audit.log.old");
-                        try {
-                            java.nio.file.Files.move(auditLogFile.toPath(), oldFile.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                        } catch (IOException e) {
-                            plugin.getLogger().warning("[Vault Security] Failed to rotate security audit log: " + e.getMessage());
-                        }
+            auditLogLock.lock();
+            try {
+                if (auditLogFile.exists() && auditLogFile.length() > 10 * 1024 * 1024L) {
+                    File oldFile = new File(auditLogFile.getParentFile(), "security_audit.log.old");
+                    try {
+                        java.nio.file.Files.move(auditLogFile.toPath(), oldFile.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    } catch (IOException e) {
+                        plugin.getLogger().warning("[Vault Security] Failed to rotate security audit log: " + e.getMessage());
                     }
-                    if (!auditLogFile.exists()) {
-                        auditLogFile.createNewFile();
-                    }
-                    try (PrintWriter out = new PrintWriter(new java.io.BufferedWriter(new FileWriter(auditLogFile, true)))) {
-                        String timeStamp = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(new Date());
-                        out.printf("[%s] [%s] Player: %s (%s) | Amount: %.2f | Details: %s%n",
-                                timeStamp, action, name, uuidStr, amount, details);
-                    }
-                } catch (IOException e) {
-                    plugin.getLogger().warning("[Vault Security] Failed to write to audit log: " + e.getMessage());
                 }
+                if (!auditLogFile.exists()) {
+                    auditLogFile.createNewFile();
+                }
+                try (PrintWriter out = new PrintWriter(new java.io.BufferedWriter(new FileWriter(auditLogFile, true)))) {
+                    String timeStamp = java.time.LocalDateTime.now().format(AUDIT_TIME_FMT);
+                    out.printf("[%s] [%s] Player: %s (%s) | Amount: %.2f | Details: %s%n",
+                            timeStamp, action, name, uuidStr, amount, details);
+                }
+            } catch (IOException e) {
+                plugin.getLogger().warning("[Vault Security] Failed to write to audit log: " + e.getMessage());
+            } finally {
+                auditLogLock.unlock();
             }
         });
     }

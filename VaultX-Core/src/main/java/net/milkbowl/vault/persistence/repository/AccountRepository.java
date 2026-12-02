@@ -213,7 +213,7 @@ public class AccountRepository {
 
     public double getTotalCurrencyBalanceSum(String currency) {
         String key = currency == null ? "default" : currency.toLowerCase();
-        String query = "SELECT SUM(balance) as total FROM custom_currency_balances WHERE LOWER(currency) = ?";
+        String query = "SELECT SUM(balance) as total FROM custom_currency_balances WHERE currency = ?";
         return dbManager.executeDatabaseQuery(conn -> {
             try (PreparedStatement pstmt = conn.prepareStatement(query)) {
                 pstmt.setString(1, key);
@@ -360,11 +360,11 @@ public class AccountRepository {
     }
 
     public Map<UUID, Double> getTopBalances(String currency, int limit) {
-        String query = "SELECT uuid, balance FROM custom_currency_balances WHERE LOWER(currency) = LOWER(?) ORDER BY balance DESC LIMIT ?";
+        String query = "SELECT uuid, balance FROM custom_currency_balances WHERE currency = ? ORDER BY balance DESC LIMIT ?";
         return dbManager.executeDatabaseQuery(conn -> {
             Map<UUID, Double> map = new LinkedHashMap<>();
             try (PreparedStatement pstmt = conn.prepareStatement(query)) {
-                pstmt.setString(1, currency == null ? "default" : currency);
+                pstmt.setString(1, currency == null ? "default" : currency.toLowerCase());
                 pstmt.setInt(2, limit > 0 ? limit : 10);
                 try (ResultSet rs = pstmt.executeQuery()) {
                     while (rs.next()) {

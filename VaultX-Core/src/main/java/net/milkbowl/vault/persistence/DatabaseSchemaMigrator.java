@@ -312,6 +312,11 @@ public class DatabaseSchemaMigrator {
                 } catch (SQLException ignored) {}
 
                 if (isMySQL) {
+                    createIndexMySQL(conn, plugin, "custom_currency_balances", "idx_custom_currency_balances_curr_bal", "currency, balance DESC");
+                    createIndexMySQL(conn, plugin, "custom_currency_balances", "idx_custom_currency_balances_updated", "last_updated");
+                    createIndexMySQL(conn, plugin, "player_stocks", "idx_player_stocks_commodity", "commodity");
+                    createIndexMySQL(conn, plugin, "local_escrows", "idx_local_escrows_receiver", "receiver");
+                    createIndexMySQL(conn, plugin, "player_transactions", "idx_player_transactions_curr_ts", "currency, timestamp");
                     createIndexMySQL(conn, plugin, "player_transactions", "idx_player_transactions_uuid_id", "uuid, id");
                     createIndexMySQL(conn, plugin, "player_transactions", "idx_player_transactions_timestamp", "timestamp");
                     createIndexMySQL(conn, plugin, "security_audits", "idx_security_audits_uuid_id", "uuid, id");
@@ -378,6 +383,31 @@ public class DatabaseSchemaMigrator {
                         stmt.execute("CREATE INDEX IF NOT EXISTS idx_local_uuid_cache_uuid ON local_uuid_cache (uuid)");
                     } catch (SQLException e) {
                         plugin.getLogger().warning("[Vault Failover] Could not create index on local_uuid_cache: " + e.getMessage());
+                    }
+                    try {
+                        stmt.execute("CREATE INDEX IF NOT EXISTS idx_custom_currency_balances_curr_bal ON custom_currency_balances (currency, balance DESC)");
+                    } catch (SQLException e) {
+                        plugin.getLogger().warning("[Vault Failover] Could not create currency/balance index on custom_currency_balances: " + e.getMessage());
+                    }
+                    try {
+                        stmt.execute("CREATE INDEX IF NOT EXISTS idx_custom_currency_balances_updated ON custom_currency_balances (last_updated)");
+                    } catch (SQLException e) {
+                        plugin.getLogger().warning("[Vault Failover] Could not create last_updated index on custom_currency_balances: " + e.getMessage());
+                    }
+                    try {
+                        stmt.execute("CREATE INDEX IF NOT EXISTS idx_player_stocks_commodity ON player_stocks (commodity)");
+                    } catch (SQLException e) {
+                        plugin.getLogger().warning("[Vault Failover] Could not create commodity index on player_stocks: " + e.getMessage());
+                    }
+                    try {
+                        stmt.execute("CREATE INDEX IF NOT EXISTS idx_local_escrows_receiver ON local_escrows (receiver)");
+                    } catch (SQLException e) {
+                        plugin.getLogger().warning("[Vault Failover] Could not create receiver index on local_escrows: " + e.getMessage());
+                    }
+                    try {
+                        stmt.execute("CREATE INDEX IF NOT EXISTS idx_player_transactions_curr_ts ON player_transactions (currency, timestamp)");
+                    } catch (SQLException e) {
+                        plugin.getLogger().warning("[Vault Failover] Could not create currency/timestamp index on player_transactions: " + e.getMessage());
                     }
                 }
             }

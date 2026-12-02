@@ -701,20 +701,33 @@ public class Vault extends JavaPlugin {
         return net.milkbowl.vault.util.TextFormatter.format(val != null ? val : def);
     }
 
+    private static final java.util.Map<String, Double> dynamicTaxCache = new java.util.concurrent.ConcurrentHashMap<>();
+
     public static double getDynamicTaxPercent(String taxKey, double fallback) {
-        if (serviceRegistry.getFailoverManager() == null)
+        if (taxKey == null || serviceRegistry.getFailoverManager() == null)
             return fallback;
+        Double cached = dynamicTaxCache.get(taxKey);
+        if (cached != null) {
+            return Double.isNaN(cached) ? fallback : cached;
+        }
         String val = serviceRegistry.getFailoverManager().getSetting("tax_" + taxKey);
-        if (val == null)
+        if (val == null) {
+            dynamicTaxCache.put(taxKey, Double.NaN);
             return fallback;
+        }
         try {
-            return Double.parseDouble(val);
+            double parsed = Double.parseDouble(val);
+            dynamicTaxCache.put(taxKey, parsed);
+            return parsed;
         } catch (NumberFormatException e) {
+            dynamicTaxCache.put(taxKey, Double.NaN);
             return fallback;
         }
     }
 
     public static void setDynamicTaxPercent(String taxKey, double percent) {
+        if (taxKey == null) return;
+        dynamicTaxCache.put(taxKey, percent);
         if (serviceRegistry.getFailoverManager() != null) {
             serviceRegistry.getFailoverManager().saveSetting("tax_" + taxKey, String.valueOf(percent));
         }

@@ -64,11 +64,15 @@ public class RedisSyncQueueService {
             if (isOnline && pool != null && !pool.isClosed()) {
                 try (Jedis jedis = pool.getResource()) {
                     long timestamp = System.currentTimeMillis();
-                    jedis.hset("vaultx:balances:" + playerUuid.toString(), curr, String.valueOf(latestBal));
-                    jedis.hset("vaultx:timestamps:" + playerUuid.toString(), curr, String.valueOf(timestamp));
-                    leaderboardService.updateLeaderboardAndStats(jedis, curr, playerUuid.toString(), latestBal);
-                    String payload = serverId + ":" + playerUuid.toString() + ":" + curr + ":" + latestBal + ":" + timestamp;
-                    jedis.publish(syncChannel, encryptor.encrypt(payload));
+                    String uuidStr = playerUuid.toString();
+                    String sha1 = leaderboardService.getOrLoadSha1(jedis);
+                    redis.clients.jedis.Pipeline pipeline = jedis.pipelined();
+                    pipeline.hset("vaultx:balances:" + uuidStr, curr, String.valueOf(latestBal));
+                    pipeline.hset("vaultx:timestamps:" + uuidStr, curr, String.valueOf(timestamp));
+                    leaderboardService.queueUpdateLeaderboardAndStats(pipeline, sha1, curr, uuidStr, latestBal);
+                    String payload = serverId + ":" + uuidStr + ":" + curr + ":" + latestBal + ":" + timestamp;
+                    pipeline.publish(syncChannel, encryptor.encrypt(payload));
+                    pipeline.sync();
                 } catch (Exception e) {
                     if (failoverManager != null) {
                         failoverManager.queueBalanceSync(playerUuid, curr, latestBal);
@@ -94,22 +98,26 @@ public class RedisSyncQueueService {
 
         if (isOnline && pool != null && !pool.isClosed() && !pendingBalances.isEmpty()) {
             try (Jedis jedis = pool.getResource()) {
+                String sha1 = leaderboardService.getOrLoadSha1(jedis);
+                redis.clients.jedis.Pipeline pipeline = jedis.pipelined();
+                long timestamp = System.currentTimeMillis();
                 for (Map.Entry<String, Double> entry : pendingBalances.entrySet()) {
                     String[] parts = entry.getKey().split(":");
                     if (parts.length == 2) {
                         try {
                             UUID playerUuid = UUID.fromString(parts[0]);
+                            String uuidStr = playerUuid.toString();
                             String curr = parts[1];
                             double balance = entry.getValue();
-                            long timestamp = System.currentTimeMillis();
-                            jedis.hset("vaultx:balances:" + playerUuid.toString(), curr, String.valueOf(balance));
-                            jedis.hset("vaultx:timestamps:" + playerUuid.toString(), curr, String.valueOf(timestamp));
-                            leaderboardService.updateLeaderboardAndStats(jedis, curr, playerUuid.toString(), balance);
-                            String payload = serverId + ":" + playerUuid.toString() + ":" + curr + ":" + balance + ":" + timestamp;
-                            jedis.publish(syncChannel, encryptor.encrypt(payload));
+                            pipeline.hset("vaultx:balances:" + uuidStr, curr, String.valueOf(balance));
+                            pipeline.hset("vaultx:timestamps:" + uuidStr, curr, String.valueOf(timestamp));
+                            leaderboardService.queueUpdateLeaderboardAndStats(pipeline, sha1, curr, uuidStr, balance);
+                            String payload = serverId + ":" + uuidStr + ":" + curr + ":" + balance + ":" + timestamp;
+                            pipeline.publish(syncChannel, encryptor.encrypt(payload));
                         } catch (Exception ignored) {}
                     }
                 }
+                pipeline.sync();
             } catch (Exception e) {
                 if (failoverManager != null) {
                     for (Map.Entry<String, Double> entry : pendingBalances.entrySet()) {

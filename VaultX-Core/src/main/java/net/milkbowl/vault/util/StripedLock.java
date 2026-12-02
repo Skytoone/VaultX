@@ -8,13 +8,17 @@ import java.util.concurrent.locks.ReentrantLock;
  */
 public final class StripedLock {
 
-    private static final int STRIPE_COUNT = 64;
+    private static final int STRIPE_COUNT = 256;
     private final ReentrantLock[] locks = new ReentrantLock[STRIPE_COUNT];
 
     public StripedLock() {
         for (int i = 0; i < STRIPE_COUNT; i++) {
             locks[i] = new ReentrantLock();
         }
+    }
+
+    private static int spread(int h) {
+        return (h ^ (h >>> 16)) & (STRIPE_COUNT - 1);
     }
 
     /**
@@ -27,8 +31,7 @@ public final class StripedLock {
         if (uuid == null) {
             return locks[0];
         }
-        int index = (uuid.hashCode() & 0x7FFFFFFF) & (STRIPE_COUNT - 1);
-        return locks[index];
+        return locks[spread(uuid.hashCode())];
     }
 
     /**
@@ -41,7 +44,6 @@ public final class StripedLock {
         if (key == null) {
             return locks[0];
         }
-        int index = (key.hashCode() & 0x7FFFFFFF) & (STRIPE_COUNT - 1);
-        return locks[index];
+        return locks[spread(key.hashCode())];
     }
 }

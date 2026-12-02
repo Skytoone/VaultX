@@ -32,7 +32,8 @@ public class VaultPostgresManager {
 
     private volatile boolean running = true;
     private Thread listenerThread;
-    private Connection listenerConnection;
+    private volatile Connection listenerConnection;
+    private volatile Connection publisherConnection;
 
     public VaultPostgresManager(Plugin plugin, String host, int port, String database, String username, String password, String serverId, String channel, String properties) {
         this.plugin = plugin;
@@ -46,7 +47,16 @@ public class VaultPostgresManager {
         this.dbUser = username;
         this.dbPass = password;
         this.failoverManager = net.milkbowl.vault.Vault.getFailoverManager();
-        this.executor = Executors.newSingleThreadExecutor();
+        this.executor = new java.util.concurrent.ThreadPoolExecutor(
+                1, 1, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+                new java.util.concurrent.ArrayBlockingQueue<>(4096),
+                r -> {
+                    Thread t = new Thread(r, "VaultX-Postgres-Publisher");
+                    t.setDaemon(true);
+                    return t;
+                },
+                new java.util.concurrent.ThreadPoolExecutor.DiscardOldestPolicy()
+        );
 
         String props = (properties != null && !properties.isEmpty()) ? (properties.startsWith("?") ? properties : "?" + properties) : "";
         this.jdbcUrl = "jdbc:postgresql://" + host + ":" + port + "/" + database + props;
@@ -134,13 +144,17 @@ public class VaultPostgresManager {
                 String[] memberParts = message.split(":");
                 if (memberParts.length >= 5) {
                     try {
-                        String bankName = memberParts[2];
-                        UUID uuid = UUID.fromString(memberParts[3]);
-                        String role = memberParts[4];
-                        if ("REMOVE".equals(role)) {
-                            if (failoverManager != null) failoverManager.removeBankMember(bankName, uuid);
-                        } else {
-                            if (failoverManager != null) failoverManager.addBankMember(bankName, uuid, role);
+                        final String bankName = memberParts[2];
+                        final UUID uuid = UUID.fromString(memberParts[3]);
+                        final String role = memberParts[4];
+                        if (failoverManager != null) {
+                            net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
+                                if ("REMOVE".equals(role)) {
+                                    failoverManager.removeBankMember(bankName, uuid);
+                                } else {
+                                    failoverManager.addBankMember(bankName, uuid, role);
+                                }
+                            });
                         }
                     } catch (Exception ignored) {}
                 }
@@ -205,20 +219,29 @@ public class VaultPostgresManager {
     public void publishSyncMessage(String message) {
         if (!running) return;
         executor.submit(() -> {
-            try {
-                Connection conn = null;
-                if (failoverManager != null && failoverManager.getDbManager() != null && failoverManager.getDbManager().isPostgreSQL()) {
-                    conn = failoverManager.getDbManager().acquireConnection();
-                } else {
-                    conn = openDirectConnection();
-                }
-                try (Connection connection = conn;
+            if (failoverManager != null && failoverManager.getDbManager() != null && failoverManager.getDbManager().isPostgreSQL()) {
+                try (Connection connection = failoverManager.getDbManager().acquireConnection();
                      PreparedStatement stmt = connection.prepareStatement("SELECT pg_notify(?, ?)")) {
+                    stmt.setString(1, channel);
+                    stmt.setString(2, message);
+                    stmt.execute();
+                } catch (SQLException e) {
+                    plugin.getLogger().warning("[VaultPostgres] Failed to publish NOTIFY event: " + e.getMessage());
+                }
+                return;
+            }
+            // Reuse persistent publisher connection when local storage is not PostgreSQL
+            try {
+                if (publisherConnection == null || publisherConnection.isClosed()) {
+                    publisherConnection = openDirectConnection();
+                }
+                try (PreparedStatement stmt = publisherConnection.prepareStatement("SELECT pg_notify(?, ?)")) {
                     stmt.setString(1, channel);
                     stmt.setString(2, message);
                     stmt.execute();
                 }
             } catch (SQLException e) {
+                closePublisherConnection();
                 plugin.getLogger().warning("[VaultPostgres] Failed to publish NOTIFY event: " + e.getMessage());
             }
         });
@@ -245,17 +268,32 @@ public class VaultPostgresManager {
     }
 
     private void closeListenerConnection() {
-        if (listenerConnection != null) {
+        Connection conn = listenerConnection;
+        listenerConnection = null;
+        if (conn != null) {
             try {
-                listenerConnection.close();
+                conn.close();
             } catch (Exception ignored) {}
-            listenerConnection = null;
+        }
+    }
+
+    private void closePublisherConnection() {
+        Connection conn = publisherConnection;
+        publisherConnection = null;
+        if (conn != null) {
+            try {
+                conn.close();
+            } catch (Exception ignored) {}
         }
     }
 
     public void close() {
         running = false;
+        if (listenerThread != null) {
+            listenerThread.interrupt();
+        }
         closeListenerConnection();
+        closePublisherConnection();
         executor.shutdownNow();
         if (instance == this) {
             instance = null;

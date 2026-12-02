@@ -57,15 +57,24 @@ public class TransactionExecutorService {
         }
 
         VaultRedisManager redis = VaultRedisManager.getInstance();
-        String lockVal = UUID.randomUUID().toString();
-        String lockKey = player.getUniqueId().toString() + ":" + (currency == null ? "default" : currency.toLowerCase());
-        ReentrantLock localLock = localLocks.getLock(lockKey);
+        boolean redisOnline = redis != null && redis.isOnline();
+        String lockVal = null;
+        String lockKey = null;
+        ReentrantLock localLock;
+        if (redisOnline) {
+            lockVal = UUID.randomUUID().toString();
+            lockKey = player.getUniqueId().toString() + ":" + (currency == null ? "default" : currency.toLowerCase());
+            localLock = localLocks.getLock(lockKey);
+        } else {
+            localLock = localLocks.getLock(player.getUniqueId());
+        }
         boolean locked = false;
 
         localLock.lock();
         double currentBalance = 0.0;
+        boolean balanceFetched = false;
         try {
-            if (redis != null && redis.isOnline()) {
+            if (redisOnline) {
                 locked = redis.acquireLock(lockKey, lockVal, 3000);
                 if (!locked) {
                     currentBalance = (currency == null) ? balanceSupplier.apply(player) : currencyBalanceSupplier.apply(currency);
@@ -73,9 +82,15 @@ public class TransactionExecutorService {
                 }
             }
 
-            currentBalance = (currency == null) ? balanceSupplier.apply(player) : currencyBalanceSupplier.apply(currency);
+            boolean hasPreListeners = VaultPreTransactionEvent.getHandlerList().getRegisteredListeners().length > 0;
+            net.milkbowl.vault.security.TransactionFirewall firewall = net.milkbowl.vault.Vault.getFirewall();
 
-            if (VaultPreTransactionEvent.getHandlerList().getRegisteredListeners().length > 0) {
+            if (hasPreListeners || firewall != null) {
+                currentBalance = (currency == null) ? balanceSupplier.apply(player) : currencyBalanceSupplier.apply(currency);
+                balanceFetched = true;
+            }
+
+            if (hasPreListeners) {
                 VaultPreTransactionEvent.TransactionType preType = (eventType == TransactionType.DEPOSIT)
                         ? VaultPreTransactionEvent.TransactionType.DEPOSIT
                         : VaultPreTransactionEvent.TransactionType.WITHDRAW;
@@ -86,8 +101,8 @@ public class TransactionExecutorService {
                 }
             }
 
-            if (net.milkbowl.vault.Vault.getFirewall() != null) {
-                if (!net.milkbowl.vault.Vault.getFirewall().checkTransaction(player, amount, type, currentBalance)) {
+            if (firewall != null) {
+                if (!firewall.checkTransaction(player, amount, type, currentBalance)) {
                     return new EconomyResponse(0, currentBalance, EconomyResponse.ResponseType.FAILURE, "Transaction blocked by safety firewall");
                 }
             }
@@ -96,11 +111,11 @@ public class TransactionExecutorService {
             if (response.transactionSuccess()) {
                 balanceCacheManager.updateCache(player, currency, response.balance);
                 triggerEventAsync(player, amount, currency, eventType, response.balance);
-                if (net.milkbowl.vault.Vault.getFirewall() != null) {
-                    net.milkbowl.vault.Vault.getFirewall().recordTransaction(player, amount);
+                if (firewall != null) {
+                    firewall.recordTransaction(player, amount);
                 }
-                if (player.isOnline() && player.getPlayer() != null) {
-                    Player onlinePlayer = player.getPlayer();
+                Player onlinePlayer = player.getPlayer();
+                if (onlinePlayer != null && onlinePlayer.isOnline()) {
                     FoliaScheduler.runEntitySync(plugin, onlinePlayer, () ->
                         VaultXVisuals.sendTransactionNotification(
                                 onlinePlayer,
@@ -113,6 +128,11 @@ public class TransactionExecutorService {
             }
             return response;
         } catch (Exception e) {
+            if (!balanceFetched) {
+                try {
+                    currentBalance = (currency == null) ? balanceSupplier.apply(player) : currencyBalanceSupplier.apply(currency);
+                } catch (Exception ignored) {}
+            }
             return new EconomyResponse(0, currentBalance, EconomyResponse.ResponseType.FAILURE, "Transaction error: " + e.getMessage());
         } finally {
             if (redis != null && locked) {

@@ -70,13 +70,14 @@ public class BankEconomyService {
                     }
                 }
 
-                // 2. If Redis is enabled and online, load from Redis
+                // 2. If Redis is enabled and online, bulk-load from Redis in a single HGETALL round-trip
                 VaultRedisManager redis = VaultRedisManager.getInstance();
                 if (redis != null && redis.isOnline()) {
-                    List<String> keys = new ArrayList<>(bankBalances.keySet());
-                    for (String bankName : keys) {
-                        double redisBal = redis.getBankBalance(bankName);
-                        bankBalances.put(bankName.toLowerCase(), redisBal);
+                    Map<String, Double> redisBanks = redis.getAllBankBalances();
+                    if (redisBanks != null) {
+                        for (Map.Entry<String, Double> entry : redisBanks.entrySet()) {
+                            bankBalances.put(entry.getKey().toLowerCase(), entry.getValue());
+                        }
                     }
                 }
                 plugin.getLogger().info("[VaultX] Preloaded " + bankBalances.size() + " banks into memory cache.");
@@ -89,17 +90,26 @@ public class BankEconomyService {
     public double getBankBalanceNative(String name) {
         if (name == null) return 0.0;
         String key = name.toLowerCase();
+        Double cached = bankBalances.get(key);
+        if (cached != null) {
+            return cached;
+        }
         VaultRedisManager redis = VaultRedisManager.getInstance();
         if (redis != null && redis.isOnline()) {
             double bal = redis.getBankBalance(name);
             bankBalances.put(key, bal);
             return bal;
         }
-        if (bankBalances.containsKey(key))
-            return bankBalances.get(key);
         double bal = Vault.getFailoverManager() != null ? Vault.getFailoverManager().getBankBalance(name) : 0.0;
         bankBalances.put(key, bal);
         return bal;
+    }
+
+    private boolean acquireRedisBankLock(VaultRedisManager redis, String lockKey, String lockVal, int maxRetries, long retryDelayMs) {
+        if (Bukkit.isPrimaryThread()) {
+            return redis.acquireLock(lockKey, lockVal, 3000);
+        }
+        return redis.acquireLockWithRetry(lockKey, lockVal, 3000, maxRetries, retryDelayMs);
     }
 
     public EconomyResponse createBank(String name, String player, Economy delegate) {
@@ -109,16 +119,17 @@ public class BankEconomyService {
             return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Invalid bank name");
         String key = name.toLowerCase();
         VaultRedisManager redis = VaultRedisManager.getInstance();
-        String lockKey = "bank:" + key;
-        String lockVal = UUID.randomUUID().toString();
+        boolean redisOnline = redis != null && redis.isOnline();
+        String lockKey = redisOnline ? ("bank:" + key) : null;
+        String lockVal = redisOnline ? UUID.randomUUID().toString() : null;
         boolean locked = false;
 
         ReentrantLock localLock = bankLocks.getLock(key);
         localLock.lock();
         VaultBankTransactionEvent pendingEvent = null;
         try {
-            if (redis != null && redis.isOnline()) {
-                locked = redis.acquireLockWithRetry(lockKey, lockVal, 3000, 3, 25);
+            if (redisOnline) {
+                locked = acquireRedisBankLock(redis, lockKey, lockVal, 3, 25);
                 if (!locked) {
                     return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Bank lock active. Try again in a moment.");
                 }
@@ -185,16 +196,17 @@ public class BankEconomyService {
             return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Invalid bank name");
         String key = name.toLowerCase();
         VaultRedisManager redis = VaultRedisManager.getInstance();
-        String lockKey = "bank:" + key;
-        String lockVal = UUID.randomUUID().toString();
+        boolean redisOnline = redis != null && redis.isOnline();
+        String lockKey = redisOnline ? ("bank:" + key) : null;
+        String lockVal = redisOnline ? UUID.randomUUID().toString() : null;
         boolean locked = false;
 
         ReentrantLock localLock = bankLocks.getLock(key);
         localLock.lock();
         VaultBankTransactionEvent pendingEvent = null;
         try {
-            if (redis != null && redis.isOnline()) {
-                locked = redis.acquireLockWithRetry(lockKey, lockVal, 3000, 3, 25);
+            if (redisOnline) {
+                locked = acquireRedisBankLock(redis, lockKey, lockVal, 3, 25);
                 if (!locked) {
                     return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Bank lock active. Try again in a moment.");
                 }
@@ -249,16 +261,17 @@ public class BankEconomyService {
         }
         String key = name.toLowerCase();
         VaultRedisManager redis = VaultRedisManager.getInstance();
-        String lockKey = "bank:" + key;
-        String lockVal = UUID.randomUUID().toString();
+        boolean redisOnline = redis != null && redis.isOnline();
+        String lockKey = redisOnline ? ("bank:" + key) : null;
+        String lockVal = redisOnline ? UUID.randomUUID().toString() : null;
         boolean locked = false;
 
         ReentrantLock localLock = bankLocks.getLock(key);
         localLock.lock();
         VaultBankTransactionEvent pendingEvent = null;
         try {
-            if (redis != null && redis.isOnline()) {
-                locked = redis.acquireLockWithRetry(lockKey, lockVal, 3000, 4, 30);
+            if (redisOnline) {
+                locked = acquireRedisBankLock(redis, lockKey, lockVal, 4, 30);
                 if (!locked) {
                     return new EconomyResponse(0, getBankBalanceNative(name), EconomyResponse.ResponseType.FAILURE, "Bank account lock active. Try again in a moment.");
                 }
@@ -323,16 +336,17 @@ public class BankEconomyService {
         }
         String key = name.toLowerCase();
         VaultRedisManager redis = VaultRedisManager.getInstance();
-        String lockKey = "bank:" + key;
-        String lockVal = UUID.randomUUID().toString();
+        boolean redisOnline = redis != null && redis.isOnline();
+        String lockKey = redisOnline ? ("bank:" + key) : null;
+        String lockVal = redisOnline ? UUID.randomUUID().toString() : null;
         boolean locked = false;
 
         ReentrantLock localLock = bankLocks.getLock(key);
         localLock.lock();
         VaultBankTransactionEvent pendingEvent = null;
         try {
-            if (redis != null && redis.isOnline()) {
-                locked = redis.acquireLockWithRetry(lockKey, lockVal, 3000, 4, 30);
+            if (redisOnline) {
+                locked = acquireRedisBankLock(redis, lockKey, lockVal, 4, 30);
                 if (!locked) {
                     return new EconomyResponse(0, getBankBalanceNative(name), EconomyResponse.ResponseType.FAILURE, "Bank account lock active. Try again in a moment.");
                 }

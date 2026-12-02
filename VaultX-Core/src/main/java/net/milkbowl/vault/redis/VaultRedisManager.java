@@ -132,7 +132,10 @@ public class VaultRedisManager {
     }
 
     private void publishPayload(redis.clients.jedis.Jedis jedis, String payload) {
-        if (connectionManager != null) {
+        if (jedis != null) {
+            String msg = (encryptor != null) ? encryptor.encrypt(payload) : payload;
+            jedis.publish(syncChannel, msg);
+        } else if (connectionManager != null) {
             connectionManager.publishPayload(payload);
         }
     }
@@ -140,8 +143,8 @@ public class VaultRedisManager {
     private void syncLocalBanksToRedis() {
         try {
             java.util.Map<String, Double> localBanks = failoverManager.loadAllBanks();
-            for (java.util.Map.Entry<String, Double> entry : localBanks.entrySet()) {
-                setBankBalance(entry.getKey(), entry.getValue());
+            if (localBanks != null && !localBanks.isEmpty()) {
+                setBankBalancesBulk(localBanks);
             }
         } catch (Exception e) {
             // Silently handle error
@@ -185,6 +188,28 @@ public class VaultRedisManager {
         } catch (Exception e) {
             return failoverManager.getBankBalance(bankName);
         }
+    }
+
+    public java.util.Map<String, Double> getAllBankBalances() {
+        java.util.Map<String, Double> result = new java.util.HashMap<>();
+        if (!isOnline()) {
+            return failoverManager != null ? failoverManager.loadAllBanks() : result;
+        }
+        try (redis.clients.jedis.Jedis jedis = pool.getResource()) {
+            java.util.Map<String, String> raw = jedis.hgetAll("vaultx:banks");
+            if (raw != null) {
+                for (java.util.Map.Entry<String, String> entry : raw.entrySet()) {
+                    try {
+                        result.put(entry.getKey().toLowerCase(), Double.parseDouble(entry.getValue()));
+                    } catch (NumberFormatException ignored) {}
+                }
+            }
+        } catch (Exception e) {
+            if (failoverManager != null) {
+                return failoverManager.loadAllBanks();
+            }
+        }
+        return result;
     }
 
     public void setBankBalance(final String bankName, final double balance) {
@@ -340,28 +365,34 @@ public class VaultRedisManager {
             public void run() {
                 try (redis.clients.jedis.Jedis jedis = pool.getResource()) {
                     java.util.Set<String> redisFrozen = jedis.smembers("vaultx:frozen_players");
-                    if (redisFrozen != null) {
+                    if (redisFrozen != null && !redisFrozen.isEmpty()) {
+                        final java.util.List<UUID> parsedUuids = new ArrayList<>(redisFrozen.size());
                         for (String s : redisFrozen) {
                             try {
-                                final UUID uuid = UUID.fromString(s);
-                                net.milkbowl.vault.util.FoliaScheduler.runSync(plugin, new Runnable() {
-                                    @Override
-                                    public void run() {
-                                        if (net.milkbowl.vault.Vault.getFirewall() != null) {
-                                            net.milkbowl.vault.Vault.getFirewall().freezePlayerLocal(uuid,
-                                                    "Synchronized from Redis");
-                                        }
+                                parsedUuids.add(UUID.fromString(s));
+                            } catch (Exception ignored) {}
+                        }
+                        if (!parsedUuids.isEmpty()) {
+                            net.milkbowl.vault.util.FoliaScheduler.runSync(plugin, () -> {
+                                net.milkbowl.vault.security.TransactionFirewall fw = net.milkbowl.vault.Vault.getFirewall();
+                                if (fw != null) {
+                                    for (UUID uuid : parsedUuids) {
+                                        fw.freezePlayerLocal(uuid, "Synchronized from Redis");
                                     }
-                                });
-                            } catch (Exception e) {
-                            }
+                                }
+                            });
                         }
                     }
                     if (net.milkbowl.vault.Vault.getFirewall() != null) {
                         java.util.Set<UUID> localFrozen = net.milkbowl.vault.Vault.getFirewall()
                                 .getLocalFrozenPlayers();
-                        for (UUID uuid : localFrozen) {
-                            jedis.sadd("vaultx:frozen_players", uuid.toString());
+                        if (!localFrozen.isEmpty()) {
+                            String[] members = new String[localFrozen.size()];
+                            int idx = 0;
+                            for (UUID uuid : localFrozen) {
+                                members[idx++] = uuid.toString();
+                            }
+                            jedis.sadd("vaultx:frozen_players", members);
                         }
                     }
                 } catch (Exception e) {
@@ -396,11 +427,15 @@ public class VaultRedisManager {
                     return;
                 try (redis.clients.jedis.Jedis jedis = pool.getResource()) {
                     String curr = (currency == null ? "default" : currency).toLowerCase();
-                    jedis.hset("vaultx:balances:" + uuid.toString(), curr, String.valueOf(balance));
-                    jedis.hset("vaultx:timestamps:" + uuid.toString(), curr, String.valueOf(timestamp));
-                    updateLeaderboardAndStats(jedis, curr, uuid.toString(), balance);
-                    String payload = serverId + ":" + uuid.toString() + ":" + curr + ":" + balance + ":" + timestamp;
-                    publishPayload(jedis, payload);
+                    String uuidStr = uuid.toString();
+                    String sha1 = scriptService.getOrLoadSha1(jedis);
+                    redis.clients.jedis.Pipeline pipeline = jedis.pipelined();
+                    pipeline.hset("vaultx:balances:" + uuidStr, curr, String.valueOf(balance));
+                    pipeline.hset("vaultx:timestamps:" + uuidStr, curr, String.valueOf(timestamp));
+                    scriptService.queueUpdateLeaderboardAndStats(pipeline, sha1, curr, uuidStr, balance);
+                    String payload = serverId + ":" + uuidStr + ":" + curr + ":" + balance + ":" + timestamp;
+                    pipeline.publish(syncChannel, encryptor != null ? encryptor.encrypt(payload) : payload);
+                    pipeline.sync();
                 } catch (Exception e) {
                     plugin.getLogger().warning("Failed to sync custom currency update: " + e.getMessage());
                 }
@@ -410,7 +445,7 @@ public class VaultRedisManager {
 
     private void startLeaderboardUpdater() {
         if (leaderboardService != null) {
-            leaderboardService.startLeaderboardUpdater(isOnline());
+            leaderboardService.startLeaderboardUpdater(this::isOnline);
         }
     }
 
@@ -420,14 +455,26 @@ public class VaultRedisManager {
         }
     }
 
+    private final java.util.Map<String, java.util.AbstractMap.SimpleImmutableEntry<List<RedisLeaderboardService.LeaderboardEntry>, List<LeaderboardEntry>>> cachedConvertedLeaderboards = new java.util.concurrent.ConcurrentHashMap<>();
+
     public List<LeaderboardEntry> getLeaderboard(String currency) {
         if (leaderboardService != null) {
-            List<RedisLeaderboardService.LeaderboardEntry> entries = leaderboardService.getCachedLeaderboard(currency);
-            List<LeaderboardEntry> result = new ArrayList<>();
+            String key = (currency == null ? "default" : currency);
+            List<RedisLeaderboardService.LeaderboardEntry> entries = leaderboardService.getCachedLeaderboard(key);
+            if (entries.isEmpty()) {
+                return java.util.Collections.emptyList();
+            }
+            var cached = cachedConvertedLeaderboards.get(key);
+            if (cached != null && cached.getKey() == entries) {
+                return cached.getValue();
+            }
+            List<LeaderboardEntry> result = new ArrayList<>(entries.size());
             for (RedisLeaderboardService.LeaderboardEntry e : entries) {
                 result.add(new LeaderboardEntry(e.name, e.balance));
             }
-            return result;
+            List<LeaderboardEntry> unmodifiable = java.util.Collections.unmodifiableList(result);
+            cachedConvertedLeaderboards.put(key, new java.util.AbstractMap.SimpleImmutableEntry<>(entries, unmodifiable));
+            return unmodifiable;
         }
         return java.util.Collections.emptyList();
     }
@@ -455,11 +502,15 @@ public class VaultRedisManager {
         }
         try (redis.clients.jedis.Jedis jedis = pool.getResource()) {
             String curr = (currency == null ? "default" : currency).toLowerCase();
-            jedis.hset("vaultx:balances:" + uuid.toString(), curr, String.valueOf(balance));
-            jedis.hset("vaultx:timestamps:" + uuid.toString(), curr, String.valueOf(timestamp));
-            updateLeaderboardAndStats(jedis, curr, uuid.toString(), balance);
-            String payload = serverId + ":" + uuid.toString() + ":" + curr + ":" + balance + ":" + timestamp;
-            publishPayload(jedis, payload);
+            String uuidStr = uuid.toString();
+            String sha1 = scriptService.getOrLoadSha1(jedis);
+            redis.clients.jedis.Pipeline pipeline = jedis.pipelined();
+            pipeline.hset("vaultx:balances:" + uuidStr, curr, String.valueOf(balance));
+            pipeline.hset("vaultx:timestamps:" + uuidStr, curr, String.valueOf(timestamp));
+            scriptService.queueUpdateLeaderboardAndStats(pipeline, sha1, curr, uuidStr, balance);
+            String payload = serverId + ":" + uuidStr + ":" + curr + ":" + balance + ":" + timestamp;
+            pipeline.publish(syncChannel, encryptor != null ? encryptor.encrypt(payload) : payload);
+            pipeline.sync();
         } catch (Exception e) {
             plugin.getLogger().warning("[VaultRedis] Failed to direct publish balance update: " + e.getMessage());
             failoverManager.queueBalanceSync(uuid, currency, balance);
@@ -503,8 +554,9 @@ public class VaultRedisManager {
         String accountsCountKey = "vaultx:stats:accounts_count:" + curr;
 
         try (redis.clients.jedis.Jedis jedis = pool.getResource()) {
-            String countStr = jedis.get(accountsCountKey);
-            String totalStr = jedis.get(totalMoneyKey);
+            List<String> values = jedis.mget(accountsCountKey, totalMoneyKey);
+            String countStr = (values != null && values.size() > 0) ? values.get(0) : null;
+            String totalStr = (values != null && values.size() > 1) ? values.get(1) : null;
 
             if (countStr != null && totalStr != null) {
                 long count = Long.parseLong(countStr);
@@ -512,19 +564,26 @@ public class VaultRedisManager {
                 return new CurrencyStats(total, count, count == 0 ? 0.0 : total / count);
             }
 
-            // Fallback (auto-healing / first time seeding)
+            // Fallback (auto-healing / first time seeding) using cursor-based ZSCAN
             String key = "vaultx:leaderboard:" + curr;
             long count = jedis.zcard(key);
             double total = 0.0;
             if (count > 0) {
-                List<redis.clients.jedis.resps.Tuple> range = jedis.zrangeWithScores(key, 0, -1);
-                for (redis.clients.jedis.resps.Tuple tuple : range) {
-                    total += tuple.getScore();
-                }
+                String cursor = redis.clients.jedis.params.ScanParams.SCAN_POINTER_START;
+                redis.clients.jedis.params.ScanParams scanParams = new redis.clients.jedis.params.ScanParams().count(500);
+                do {
+                    redis.clients.jedis.resps.ScanResult<redis.clients.jedis.resps.Tuple> scanRes = jedis.zscan(key, cursor, scanParams);
+                    for (redis.clients.jedis.resps.Tuple tuple : scanRes.getResult()) {
+                        total += tuple.getScore();
+                    }
+                    cursor = scanRes.getCursor();
+                } while (!redis.clients.jedis.params.ScanParams.SCAN_POINTER_START.equals(cursor));
             }
 
-            jedis.set(accountsCountKey, String.valueOf(count));
-            jedis.set(totalMoneyKey, String.valueOf(total));
+            redis.clients.jedis.Pipeline p = jedis.pipelined();
+            p.set(accountsCountKey, String.valueOf(count));
+            p.set(totalMoneyKey, String.valueOf(total));
+            p.sync();
 
             return new CurrencyStats(total, count, count == 0 ? 0.0 : total / count);
         } catch (Exception e) {
@@ -543,22 +602,17 @@ public class VaultRedisManager {
             return;
         }
         try (redis.clients.jedis.Jedis jedis = pool.getResource()) {
+            String sha1 = scriptService.getOrLoadSha1(jedis);
             redis.clients.jedis.Pipeline pipeline = jedis.pipelined();
             for (net.milkbowl.vault.redis.LocalFailoverManager.CustomBalanceRecord rec : records) {
                 String curr = (rec.currency == null ? "default" : rec.currency).toLowerCase();
                 String uuidStr = rec.uuid.toString();
                 pipeline.hset("vaultx:balances:" + uuidStr, curr, String.valueOf(rec.balance));
                 pipeline.hset("vaultx:timestamps:" + uuidStr, curr, String.valueOf(timestamp));
-
-                String leaderboardKey = "vaultx:leaderboard:" + curr;
-                String totalMoneyKey = "vaultx:stats:total_money:" + curr;
-                String accountsCountKey = "vaultx:stats:accounts_count:" + curr;
-                pipeline.eval(net.milkbowl.vault.redis.service.RedisScriptService.UPDATE_BALANCE_STATS_LUA,
-                        java.util.Arrays.asList(leaderboardKey, totalMoneyKey, accountsCountKey),
-                        java.util.Arrays.asList(uuidStr, String.valueOf(rec.balance)));
+                scriptService.queueUpdateLeaderboardAndStats(pipeline, sha1, curr, uuidStr, rec.balance);
 
                 String payload = serverId + ":" + uuidStr + ":" + curr + ":" + rec.balance + ":" + timestamp;
-                pipeline.publish(syncChannel, payload);
+                pipeline.publish(syncChannel, encryptor != null ? encryptor.encrypt(payload) : payload);
             }
             pipeline.sync();
         } catch (Exception e) {
@@ -581,7 +635,7 @@ public class VaultRedisManager {
                 double balance = entry.getValue();
                 pipeline.hset("vaultx:banks", bankName.toLowerCase(), String.valueOf(balance));
                 String payload = serverId + ":BANK:" + bankName + ":" + balance;
-                pipeline.publish(syncChannel, payload);
+                pipeline.publish(syncChannel, encryptor != null ? encryptor.encrypt(payload) : payload);
             }
             pipeline.sync();
         } catch (Exception e) {

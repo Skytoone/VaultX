@@ -14,12 +14,33 @@ import org.bukkit.event.server.ServiceRegisterEvent;
 public class VaultPlaceholderExpansion extends PlaceholderExpansion implements Listener {
 
     private final Plugin plugin;
-    private Economy cachedEconomy;
-    private java.util.Set<String> cachedCurrencies;
-    private long lastCurrenciesFetch;
+    private volatile Economy cachedEconomy;
+    private volatile java.util.Set<String> cachedCurrencies;
+    private volatile long lastCurrenciesFetch;
     private final java.util.Map<String, java.util.List<net.milkbowl.vault.redis.VaultRedisManager.LeaderboardEntry>> cachedLeaderboards = new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.Map<String, Long> leaderboardLastRefresh = new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.Set<String> leaderboardRefreshing = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    private static final ThreadLocal<java.text.DecimalFormat> FMT_2 = ThreadLocal.withInitial(() -> {
+        java.text.DecimalFormatSymbols syms = new java.text.DecimalFormatSymbols(java.util.Locale.US);
+        java.text.DecimalFormat df = new java.text.DecimalFormat("0.00", syms);
+        df.setGroupingUsed(false);
+        return df;
+    });
+    private static final ThreadLocal<java.text.DecimalFormat> FMT_4 = ThreadLocal.withInitial(() -> {
+        java.text.DecimalFormatSymbols syms = new java.text.DecimalFormatSymbols(java.util.Locale.US);
+        java.text.DecimalFormat df = new java.text.DecimalFormat("0.0000", syms);
+        df.setGroupingUsed(false);
+        return df;
+    });
+
+    private static String format2(double value) {
+        return FMT_2.get().format(value);
+    }
+
+    private static String format4(double value) {
+        return FMT_4.get().format(value);
+    }
 
     public VaultPlaceholderExpansion(Plugin plugin) {
         this.plugin = plugin;
@@ -75,16 +96,42 @@ public class VaultPlaceholderExpansion extends PlaceholderExpansion implements L
         }
 
         String cleanParams = params;
-        if (cleanParams.toLowerCase().startsWith("eco_")) {
+        String lowerParams = params.toLowerCase(java.util.Locale.ROOT);
+        if (lowerParams.startsWith("eco_")) {
             cleanParams = cleanParams.substring(4);
+            lowerParams = lowerParams.substring(4);
         }
 
-        if (cleanParams.equalsIgnoreCase("version")) {
+        // Fast path: balance / balance_formatted / balance_<currency> (most frequent placeholders)
+        if (lowerParams.equals("balance")) {
+            if (player == null) return "0.00";
+            return format2(getBalanceFor(econ, player, "default"));
+        }
+        if (lowerParams.equals("balance_formatted")) {
+            if (player == null) return econ.format(0.0);
+            return econ.format(getBalanceFor(econ, player, "default"));
+        }
+        if (lowerParams.startsWith("balance_")) {
+            String sub = cleanParams.substring(8);
+            String lowerSub = lowerParams.substring(8);
+            boolean isFormatted = lowerSub.startsWith("formatted_");
+            String currency = isFormatted ? sub.substring(10) : sub;
+            if (!isSupportedCurrency(econ, currency)) {
+                return null;
+            }
+            if (player == null) {
+                return isFormatted ? econ.format(0.0) : "0.00";
+            }
+            double balance = getBalanceFor(econ, player, currency);
+            return isFormatted ? econ.format(balance) : format2(balance);
+        }
+
+        if (lowerParams.equals("version")) {
             return getVersion();
         }
 
         // %vaultx_symbol_<currency>%
-        if (cleanParams.toLowerCase().startsWith("symbol_")) {
+        if (lowerParams.startsWith("symbol_")) {
             String currency = cleanParams.substring(7);
             net.milkbowl.vault.economy.OptimizedEconomy primary = net.milkbowl.vault.Vault.getPrimaryEconomy();
             if (primary != null && primary.getCurrencyService() != null) {
@@ -94,35 +141,35 @@ public class VaultPlaceholderExpansion extends PlaceholderExpansion implements L
         }
 
         // %vaultx_multiplier_<currency>%
-        if (cleanParams.toLowerCase().startsWith("multiplier_")) {
+        if (lowerParams.startsWith("multiplier_")) {
             String currency = cleanParams.substring(11);
             net.milkbowl.vault.economy.OptimizedEconomy primary = net.milkbowl.vault.Vault.getPrimaryEconomy();
             if (primary != null && primary.getBoosterService() != null) {
-                return String.format(java.util.Locale.US, "%.2f", primary.getBoosterService().getGlobalMultiplier(currency));
+                return format2(primary.getBoosterService().getGlobalMultiplier(currency));
             }
             return "1.00";
         }
 
         // %vaultx_dirty_money% / %vaultx_dirty_balance%
-        if (cleanParams.equalsIgnoreCase("dirty_money") || cleanParams.equalsIgnoreCase("dirty_balance")) {
+        if (lowerParams.equals("dirty_money") || lowerParams.equals("dirty_balance")) {
             if (player == null) return "0.00";
             if (net.milkbowl.vault.Vault.getBlackMarketAPI() != null) {
-                return String.format(java.util.Locale.US, "%.2f", net.milkbowl.vault.Vault.getBlackMarketAPI().getDirtyBalance(player));
+                return format2(net.milkbowl.vault.Vault.getBlackMarketAPI().getDirtyBalance(player));
             }
             return "0.00";
         }
 
         // %vaultx_stock_price_<commodity>%
-        if (cleanParams.toLowerCase().startsWith("stock_price_")) {
+        if (lowerParams.startsWith("stock_price_")) {
             String commodity = cleanParams.substring(12);
             if (net.milkbowl.vault.Vault.getStockAPI() != null) {
-                return String.format(java.util.Locale.US, "%.2f", net.milkbowl.vault.Vault.getStockAPI().getCommodityPrice(commodity));
+                return format2(net.milkbowl.vault.Vault.getStockAPI().getCommodityPrice(commodity));
             }
             return "0.00";
         }
 
         // %vaultx_credit_score%
-        if (cleanParams.equalsIgnoreCase("credit_score")) {
+        if (lowerParams.equals("credit_score")) {
             if (player == null) return "650";
             double bal = econ.getBalance(player);
             int score = Math.min(850, Math.max(300, 650 + (int) Math.min(200, bal / 1000.0)));
@@ -130,12 +177,12 @@ public class VaultPlaceholderExpansion extends PlaceholderExpansion implements L
         }
 
         // %vaultx_crypto_balance_<crypto>%
-        if (cleanParams.toLowerCase().startsWith("crypto_balance_")) {
+        if (lowerParams.startsWith("crypto_balance_")) {
             if (player == null) return "0.0000";
             String cryptoName = cleanParams.substring(15);
             if (net.milkbowl.vault.Vault.getCryptoManager() != null) {
                 double bal = net.milkbowl.vault.Vault.getCryptoManager().getCachedBalance(player.getUniqueId(), cryptoName);
-                return String.format(java.util.Locale.US, "%.4f", bal);
+                return format4(bal);
             }
             return "0.0000";
         }
@@ -151,51 +198,6 @@ public class VaultPlaceholderExpansion extends PlaceholderExpansion implements L
             String dpResult = handleDynamicPricingPlaceholder(econ, cleanParams);
             if (dpResult != null) {
                 return dpResult;
-            }
-        }
-
-        // Check if the placeholder is a valid balance/balance_formatted request
-        boolean isBalance = false;
-        boolean isFormatted = false;
-        String currency = null;
-
-        if (cleanParams.equalsIgnoreCase("balance")) {
-            isBalance = true;
-            isFormatted = false;
-            currency = "default";
-        } else if (cleanParams.equalsIgnoreCase("balance_formatted")) {
-            isBalance = true;
-            isFormatted = true;
-            currency = "default";
-        } else if (cleanParams.startsWith("balance_")) {
-            String sub = cleanParams.substring(8);
-            if (sub.startsWith("formatted_")) {
-                isBalance = true;
-                isFormatted = true;
-                currency = sub.substring(10);
-            } else {
-                isBalance = true;
-                isFormatted = false;
-                currency = sub;
-            }
-        }
-
-        if (isBalance) {
-            if (!isSupportedCurrency(econ, currency)) {
-                return null;
-            }
-            if (player == null) {
-                if (isFormatted) {
-                    return econ.format(0.0);
-                } else {
-                    return "0.00";
-                }
-            }
-            double balance = getBalanceFor(econ, player, currency);
-            if (isFormatted) {
-                return econ.format(balance);
-            } else {
-                return String.format(java.util.Locale.US, "%.2f", balance);
             }
         }
 
@@ -284,7 +286,7 @@ public class VaultPlaceholderExpansion extends PlaceholderExpansion implements L
             leaderboard = cachedLeaderboards.get(currency);
             long now = System.currentTimeMillis();
             long last = leaderboardLastRefresh.getOrDefault(currency, 0L);
-            if ((leaderboard == null || (now - last) > 15000L) && leaderboardRefreshing.add(currency)) {
+            if ((leaderboard == null || position > leaderboard.size() || (now - last) > 15000L) && leaderboardRefreshing.add(currency)) {
                 final String targetCurrency = currency;
                 final int fetchLimit = Math.max(position, 10);
                 net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {

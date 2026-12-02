@@ -17,7 +17,7 @@ public class DatabaseConnectionManager {
     private final String jdbcUrl;
     private final String dbUser;
     private final String dbPass;
-    private final Object writeLock = new Object();
+    private final java.util.concurrent.locks.ReentrantLock writeLock = new java.util.concurrent.locks.ReentrantLock();
     private HikariDataSource dataSource;
     private static final int MAX_POOL_SIZE = 10;
 
@@ -194,14 +194,15 @@ public class DatabaseConnectionManager {
                 return false;
             }
         } else {
-            synchronized (writeLock) {
-                try (Connection conn = acquireConnection()) {
-                    operation.accept(conn);
-                    return true;
-                } catch (SQLException e) {
-                    plugin.getLogger().severe("[Vault Failover] " + errorMessage + ": " + e.getMessage());
-                    return false;
-                }
+            writeLock.lock();
+            try (Connection conn = acquireConnection()) {
+                operation.accept(conn);
+                return true;
+            } catch (SQLException e) {
+                plugin.getLogger().severe("[Vault Failover] " + errorMessage + ": " + e.getMessage());
+                return false;
+            } finally {
+                writeLock.unlock();
             }
         }
     }
@@ -224,13 +225,14 @@ public class DatabaseConnectionManager {
                 return defaultValue;
             }
         } else {
-            synchronized (writeLock) {
-                try (Connection conn = acquireConnection()) {
-                    return operation.apply(conn);
-                } catch (SQLException e) {
-                    plugin.getLogger().severe("[Vault Failover] " + errorMessage + ": " + e.getMessage());
-                    return defaultValue;
-                }
+            writeLock.lock();
+            try (Connection conn = acquireConnection()) {
+                return operation.apply(conn);
+            } catch (SQLException e) {
+                plugin.getLogger().severe("[Vault Failover] " + errorMessage + ": " + e.getMessage());
+                return defaultValue;
+            } finally {
+                writeLock.unlock();
             }
         }
     }

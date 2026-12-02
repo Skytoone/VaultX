@@ -22,7 +22,33 @@ public class RedisScriptService {
             "redis.call('incrbyfloat', KEYS[2], diff)\n" +
             "return 1";
 
-    private String updateScriptSha1 = null;
+    private volatile String updateScriptSha1 = null;
+
+    public String getOrLoadSha1(Jedis jedis) {
+        String sha = updateScriptSha1;
+        if (sha == null && jedis != null) {
+            try {
+                sha = jedis.scriptLoad(UPDATE_BALANCE_STATS_LUA);
+                updateScriptSha1 = sha;
+            } catch (Exception ignored) {}
+        }
+        return sha;
+    }
+
+    public void queueUpdateLeaderboardAndStats(redis.clients.jedis.Pipeline pipeline, String sha1, String curr, String member, double score) {
+        String leaderboardKey = "vaultx:leaderboard:" + curr;
+        String totalMoneyKey = "vaultx:stats:total_money:" + curr;
+        String accountsCountKey = "vaultx:stats:accounts_count:" + curr;
+
+        List<String> keys = Arrays.asList(leaderboardKey, totalMoneyKey, accountsCountKey);
+        List<String> args = Arrays.asList(member, String.valueOf(score));
+
+        if (sha1 != null) {
+            pipeline.evalsha(sha1, keys, args);
+        } else {
+            pipeline.eval(UPDATE_BALANCE_STATS_LUA, keys, args);
+        }
+    }
 
     public void updateLeaderboardAndStats(Jedis jedis, String curr, String member, double score) {
         String leaderboardKey = "vaultx:leaderboard:" + curr;

@@ -33,13 +33,21 @@ public class AdvancedBankingService implements VaultSnapshotAPI, VaultMultiSigAP
     private final Map<String, StandingOrder> standingOrders = new ConcurrentHashMap<>();
     private final Map<UUID, double[]> loyaltyCache = new ConcurrentHashMap<>(); // [totalSpent, loyaltyPoints]
 
-    private final Object multiSigLock = new Object();
-    private final Object ammLock = new Object();
-    private final Object contractLock = new Object();
-    private final Object standingOrderLock = new Object();
-    private final Object loyaltyLock = new Object();
+    private static final int MAX_LOYALTY_CACHE_SIZE = 5000;
+
+    private final java.util.concurrent.locks.ReentrantLock multiSigLock = new java.util.concurrent.locks.ReentrantLock();
+    private final java.util.concurrent.locks.ReentrantLock ammLock = new java.util.concurrent.locks.ReentrantLock();
+    private final java.util.concurrent.locks.ReentrantLock contractLock = new java.util.concurrent.locks.ReentrantLock();
+    private final java.util.concurrent.locks.ReentrantLock standingOrderLock = new java.util.concurrent.locks.ReentrantLock();
+    private final java.util.concurrent.locks.ReentrantLock loyaltyLock = new java.util.concurrent.locks.ReentrantLock();
 
     private BukkitTask backgroundTask;
+
+    public void evictLoyaltyCache(UUID uuid) {
+        if (uuid != null) {
+            loyaltyCache.remove(uuid);
+        }
+    }
 
     public AdvancedBankingService(ExecutorService asyncExecutor) {
         this(null, asyncExecutor);
@@ -48,9 +56,11 @@ public class AdvancedBankingService implements VaultSnapshotAPI, VaultMultiSigAP
     public AdvancedBankingService(Plugin plugin, ExecutorService asyncExecutor) {
         this.plugin = plugin;
         this.asyncExecutor = asyncExecutor;
-        loadAllFromDb();
         if (plugin != null) {
+            FoliaScheduler.runAsync(plugin, this::loadAllFromDb);
             this.backgroundTask = FoliaScheduler.runTimerAsync(plugin, this::runPeriodicMaintenance, 1200L, 1200L);
+        } else {
+            loadAllFromDb();
         }
     }
 
@@ -71,7 +81,14 @@ public class AdvancedBankingService implements VaultSnapshotAPI, VaultMultiSigAP
             pendingMultiSigTxs.putAll(repo.loadPendingMultiSigTransactions());
             ammPools.putAll(repo.loadAllAmmPools());
             smartContracts.putAll(repo.loadActiveSmartContracts());
-            standingOrders.putAll(repo.loadAllStandingOrders());
+            Map<String, StandingOrder> loadedOrders = repo.loadAllStandingOrders();
+            if (loadedOrders != null) {
+                for (Map.Entry<String, StandingOrder> e : loadedOrders.entrySet()) {
+                    if (e.getValue() != null && e.getValue().status == OrderStatus.ACTIVE) {
+                        standingOrders.put(e.getKey(), e.getValue());
+                    }
+                }
+            }
         } catch (Exception e) {
             if (plugin != null) {
                 plugin.getLogger().warning("[VaultX Enterprise] Failed to load enterprise banking state: " + e.getMessage());
@@ -104,7 +121,8 @@ public class AdvancedBankingService implements VaultSnapshotAPI, VaultMultiSigAP
         }
 
         // 3. Expire stale pending multi-sig transactions
-        synchronized (multiSigLock) {
+        multiSigLock.lock();
+        try {
             EnterpriseBankingRepository repo = getRepo();
             pendingMultiSigTxs.entrySet().removeIf(entry -> {
                 if (now >= entry.getValue().expiresAt) {
@@ -115,6 +133,16 @@ public class AdvancedBankingService implements VaultSnapshotAPI, VaultMultiSigAP
                 }
                 return false;
             });
+        } finally {
+            multiSigLock.unlock();
+        }
+
+        // 4. Evict offline players from loyaltyCache if it exceeds cap
+        if (loyaltyCache.size() > MAX_LOYALTY_CACHE_SIZE) {
+            loyaltyCache.keySet().removeIf(uuid -> Bukkit.getPlayer(uuid) == null);
+            if (loyaltyCache.size() > MAX_LOYALTY_CACHE_SIZE) {
+                loyaltyCache.clear();
+            }
         }
     }
 
@@ -304,10 +332,13 @@ public class AdvancedBankingService implements VaultSnapshotAPI, VaultMultiSigAP
             MultiSigAccountDetails acc = new MultiSigAccountDetails(
                     accountId, accountName.trim(), curr, 0.0, requiredSignatures, uniqueMembers, new HashMap<>()
             );
-            synchronized (multiSigLock) {
+            multiSigLock.lock();
+            try {
                 multiSigAccounts.put(accountId, acc);
                 EnterpriseBankingRepository repo = getRepo();
                 if (repo != null) repo.saveMultiSigAccount(acc);
+            } finally {
+                multiSigLock.unlock();
             }
             return new MultiSigResult(true, "Multi-sig account created successfully.", accountId);
         }, asyncExecutor);
@@ -325,7 +356,8 @@ public class AdvancedBankingService implements VaultSnapshotAPI, VaultMultiSigAP
             if (econ == null) {
                 return new MultiSigResult(false, "Economy provider unavailable.", null);
             }
-            synchronized (multiSigLock) {
+            multiSigLock.lock();
+            try {
                 MultiSigAccountDetails acc = multiSigAccounts.get(accountId);
                 if (acc == null) {
                     return new MultiSigResult(false, "Multi-sig account not found.", null);
@@ -342,6 +374,8 @@ public class AdvancedBankingService implements VaultSnapshotAPI, VaultMultiSigAP
                 EnterpriseBankingRepository repo = getRepo();
                 if (repo != null) repo.saveMultiSigAccount(updated);
                 return new MultiSigResult(true, "Deposited " + amount + " into multi-sig account.", accountId);
+            } finally {
+                multiSigLock.unlock();
             }
         }, asyncExecutor);
     }
@@ -353,7 +387,8 @@ public class AdvancedBankingService implements VaultSnapshotAPI, VaultMultiSigAP
                     || Double.isNaN(amount) || Double.isInfinite(amount) || amount <= 0) {
                 return new MultiSigResult(false, "Invalid withdrawal request parameters.", null);
             }
-            synchronized (multiSigLock) {
+            multiSigLock.lock();
+            try {
                 MultiSigAccountDetails acc = multiSigAccounts.get(accountId);
                 if (acc == null) {
                     return new MultiSigResult(false, "Multi-sig account not found.", null);
@@ -384,6 +419,8 @@ public class AdvancedBankingService implements VaultSnapshotAPI, VaultMultiSigAP
                 EnterpriseBankingRepository repo = getRepo();
                 if (repo != null) repo.saveMultiSigTransaction(tx, "PENDING");
                 return new MultiSigResult(true, "Withdrawal requested (" + signers.size() + "/" + acc.requiredSignatures + " signatures).", txId);
+            } finally {
+                multiSigLock.unlock();
             }
         }, asyncExecutor);
     }
@@ -394,7 +431,8 @@ public class AdvancedBankingService implements VaultSnapshotAPI, VaultMultiSigAP
             if (txId == null || signer == null) {
                 return new MultiSigResult(false, "Invalid transaction ID or signer.", txId);
             }
-            synchronized (multiSigLock) {
+            multiSigLock.lock();
+            try {
                 PendingMultiSigTransaction tx = pendingMultiSigTxs.get(txId);
                 if (tx == null) {
                     return new MultiSigResult(false, "Pending transaction not found.", txId);
@@ -429,6 +467,8 @@ public class AdvancedBankingService implements VaultSnapshotAPI, VaultMultiSigAP
                 EnterpriseBankingRepository repo = getRepo();
                 if (repo != null) repo.saveMultiSigTransaction(updatedTx, "PENDING");
                 return new MultiSigResult(true, "Signature recorded (" + updatedSigners.size() + "/" + tx.requiredSignatures + ").", txId);
+            } finally {
+                multiSigLock.unlock();
             }
         }, asyncExecutor);
     }
@@ -469,7 +509,8 @@ public class AdvancedBankingService implements VaultSnapshotAPI, VaultMultiSigAP
             if (txId == null || requester == null) {
                 return new MultiSigResult(false, "Invalid arguments.", txId);
             }
-            synchronized (multiSigLock) {
+            multiSigLock.lock();
+            try {
                 PendingMultiSigTransaction tx = pendingMultiSigTxs.get(txId);
                 if (tx == null) {
                     return new MultiSigResult(false, "Pending transaction not found.", txId);
@@ -483,6 +524,8 @@ public class AdvancedBankingService implements VaultSnapshotAPI, VaultMultiSigAP
                 EnterpriseBankingRepository repo = getRepo();
                 if (repo != null) repo.saveMultiSigTransaction(tx, "CANCELLED");
                 return new MultiSigResult(true, "Transaction cancelled.", txId);
+            } finally {
+                multiSigLock.unlock();
             }
         }, asyncExecutor);
     }
@@ -526,10 +569,13 @@ public class AdvancedBankingService implements VaultSnapshotAPI, VaultMultiSigAP
             String target = targetCurrency.toLowerCase();
             String poolId = "pool_" + base + "_" + target;
             LiquidityPool pool = new LiquidityPool(poolId, base, target, initialBaseReserve, initialTargetReserve, feePercentage);
-            synchronized (ammLock) {
+            ammLock.lock();
+            try {
                 ammPools.put(poolId, pool);
                 EnterpriseBankingRepository repo = getRepo();
                 if (repo != null) repo.saveAmmPool(pool);
+            } finally {
+                ammLock.unlock();
             }
             return pool;
         }, asyncExecutor);
@@ -570,8 +616,11 @@ public class AdvancedBankingService implements VaultSnapshotAPI, VaultMultiSigAP
     public CompletableFuture<SwapQuote> getSwapQuoteAsync(String poolId, String currencyIn, double amountIn) {
         return CompletableFuture.supplyAsync(() -> {
             if (poolId == null) return null;
-            synchronized (ammLock) {
+            ammLock.lock();
+            try {
                 return computeQuote(ammPools.get(poolId), currencyIn, amountIn);
+            } finally {
+                ammLock.unlock();
             }
         }, asyncExecutor);
     }
@@ -588,7 +637,8 @@ public class AdvancedBankingService implements VaultSnapshotAPI, VaultMultiSigAP
                 return new SwapResult(false, "Economy provider unavailable.", 0.0);
             }
 
-            synchronized (ammLock) {
+            ammLock.lock();
+            try {
                 LiquidityPool pool = ammPools.get(poolId);
                 if (pool == null) {
                     return new SwapResult(false, "Liquidity pool not found.", 0.0);
@@ -622,6 +672,8 @@ public class AdvancedBankingService implements VaultSnapshotAPI, VaultMultiSigAP
                 if (repo != null) repo.saveAmmPool(updatedPool);
 
                 return new SwapResult(true, "Swap executed successfully.", quote.amountOut);
+            } finally {
+                ammLock.unlock();
             }
         }, asyncExecutor);
     }
@@ -637,7 +689,8 @@ public class AdvancedBankingService implements VaultSnapshotAPI, VaultMultiSigAP
             OptimizedEconomy econ = getPrimaryEcon();
             if (econ == null) return false;
 
-            synchronized (ammLock) {
+            ammLock.lock();
+            try {
                 LiquidityPool pool = ammPools.get(poolId);
                 if (pool == null) return false;
 
@@ -658,6 +711,8 @@ public class AdvancedBankingService implements VaultSnapshotAPI, VaultMultiSigAP
                 EnterpriseBankingRepository repo = getRepo();
                 if (repo != null) repo.saveAmmPool(updated);
                 return true;
+            } finally {
+                ammLock.unlock();
             }
         }, asyncExecutor);
     }
@@ -695,10 +750,13 @@ public class AdvancedBankingService implements VaultSnapshotAPI, VaultMultiSigAP
                     id, creator.getUniqueId(), targetUuid, type, rewardAmount, curr, expiresAt, ContractStatus.ACTIVE
             );
 
-            synchronized (contractLock) {
+            contractLock.lock();
+            try {
                 smartContracts.put(id, contract);
                 EnterpriseBankingRepository repo = getRepo();
                 if (repo != null) repo.saveSmartContract(contract);
+            } finally {
+                contractLock.unlock();
             }
             return new ContractResult(true, type.name() + " contract created and funds locked.", id);
         }, asyncExecutor);
@@ -728,7 +786,8 @@ public class AdvancedBankingService implements VaultSnapshotAPI, VaultMultiSigAP
             if (econ == null) {
                 return new ContractResult(false, "Economy provider unavailable.", contractId);
             }
-            synchronized (contractLock) {
+            contractLock.lock();
+            try {
                 SmartContract c = smartContracts.get(contractId);
                 if (c == null || c.status != ContractStatus.ACTIVE) {
                     return new ContractResult(false, "Contract not found or no longer active.", contractId);
@@ -750,6 +809,8 @@ public class AdvancedBankingService implements VaultSnapshotAPI, VaultMultiSigAP
                 EnterpriseBankingRepository repo = getRepo();
                 if (repo != null) repo.saveSmartContract(fulfilled);
                 return new ContractResult(true, "Contract fulfilled and reward paid.", contractId);
+            } finally {
+                contractLock.unlock();
             }
         }, asyncExecutor);
     }
@@ -764,7 +825,8 @@ public class AdvancedBankingService implements VaultSnapshotAPI, VaultMultiSigAP
             if (econ == null) {
                 return new ContractResult(false, "Economy provider unavailable.", contractId);
             }
-            synchronized (contractLock) {
+            contractLock.lock();
+            try {
                 SmartContract c = smartContracts.get(contractId);
                 if (c == null || c.status != ContractStatus.ACTIVE) {
                     return new ContractResult(false, "Contract not found or no longer active.", contractId);
@@ -785,16 +847,21 @@ public class AdvancedBankingService implements VaultSnapshotAPI, VaultMultiSigAP
                 EnterpriseBankingRepository repo = getRepo();
                 if (repo != null) repo.saveSmartContract(cancelled);
                 return new ContractResult(true, "Contract cancelled and funds refunded.", contractId);
+            } finally {
+                contractLock.unlock();
             }
         }, asyncExecutor);
     }
 
     private void expireSmartContract(String contractId) {
-        synchronized (contractLock) {
+        contractLock.lock();
+        try {
             SmartContract c = smartContracts.get(contractId);
             if (c != null && c.status == ContractStatus.ACTIVE) {
                 expireSmartContractLocked(c);
             }
+        } finally {
+            contractLock.unlock();
         }
     }
 
@@ -842,10 +909,13 @@ public class AdvancedBankingService implements VaultSnapshotAPI, VaultMultiSigAP
             StandingOrder order = new StandingOrder(
                     id, payer.getUniqueId(), payee.getUniqueId(), amount, curr, intervalSeconds, nextPayment, OrderStatus.ACTIVE, 0
             );
-            synchronized (standingOrderLock) {
+            standingOrderLock.lock();
+            try {
                 standingOrders.put(id, order);
                 EnterpriseBankingRepository repo = getRepo();
                 if (repo != null) repo.saveStandingOrder(order);
+            } finally {
+                standingOrderLock.unlock();
             }
             return new OrderResult(true, "Standing order created.", id);
         }, asyncExecutor);
@@ -857,7 +927,8 @@ public class AdvancedBankingService implements VaultSnapshotAPI, VaultMultiSigAP
             if (orderId == null || requester == null) {
                 return new OrderResult(false, "Invalid arguments.", orderId);
             }
-            synchronized (standingOrderLock) {
+            standingOrderLock.lock();
+            try {
                 StandingOrder order = standingOrders.get(orderId);
                 if (order == null) {
                     return new OrderResult(false, "Standing order not found.", orderId);
@@ -869,10 +940,12 @@ public class AdvancedBankingService implements VaultSnapshotAPI, VaultMultiSigAP
                         order.orderId, order.payerUuid, order.payeeUuid, order.amount, order.currency,
                         order.intervalSeconds, order.nextPaymentTime, OrderStatus.CANCELLED, order.consecutiveFailures
                 );
-                standingOrders.put(orderId, cancelled);
+                standingOrders.remove(orderId);
                 EnterpriseBankingRepository repo = getRepo();
                 if (repo != null) repo.saveStandingOrder(cancelled);
                 return new OrderResult(true, "Standing order cancelled.", orderId);
+            } finally {
+                standingOrderLock.unlock();
             }
         }, asyncExecutor);
     }
@@ -887,7 +960,8 @@ public class AdvancedBankingService implements VaultSnapshotAPI, VaultMultiSigAP
         OptimizedEconomy econ = getPrimaryEcon();
         if (econ == null) return new OrderResult(false, "Economy provider unavailable.", orderId);
 
-        synchronized (standingOrderLock) {
+        standingOrderLock.lock();
+        try {
             StandingOrder order = standingOrders.get(orderId);
             if (order == null || order.status != OrderStatus.ACTIVE) {
                 return new OrderResult(false, "Standing order not found or inactive.", orderId);
@@ -905,7 +979,11 @@ public class AdvancedBankingService implements VaultSnapshotAPI, VaultMultiSigAP
                         order.orderId, order.payerUuid, order.payeeUuid, order.amount, order.currency,
                         order.intervalSeconds, nextPayment, newStatus, failures
                 );
-                standingOrders.put(orderId, updated);
+                if (newStatus == OrderStatus.FAILED_INSUFFICIENT_FUNDS) {
+                    standingOrders.remove(orderId);
+                } else {
+                    standingOrders.put(orderId, updated);
+                }
                 EnterpriseBankingRepository repo = getRepo();
                 if (repo != null) repo.saveStandingOrder(updated);
                 return new OrderResult(false, "Payer has insufficient funds (failure " + failures + "/3).", orderId);
@@ -925,6 +1003,8 @@ public class AdvancedBankingService implements VaultSnapshotAPI, VaultMultiSigAP
             EnterpriseBankingRepository repo = getRepo();
             if (repo != null) repo.saveStandingOrder(updated);
             return new OrderResult(true, "Standing order processed successfully.", orderId);
+        } finally {
+            standingOrderLock.unlock();
         }
     }
 
@@ -992,7 +1072,8 @@ public class AdvancedBankingService implements VaultSnapshotAPI, VaultMultiSigAP
                     ? ((purchaseCurrency == null || purchaseCurrency.isEmpty()) ? "default" : purchaseCurrency.toLowerCase())
                     : cashbackCurrency.toLowerCase();
 
-            synchronized (loyaltyLock) {
+            loyaltyLock.lock();
+            try {
                 double[] data = getOrLoadLoyaltyLocked(uuid);
                 LoyaltyProfile profile = buildLoyaltyProfile(uuid, data[0], data[1]);
                 double cashback = purchaseAmount * profile.cashbackPercentage;
@@ -1011,6 +1092,8 @@ public class AdvancedBankingService implements VaultSnapshotAPI, VaultMultiSigAP
                 if (repo != null) repo.saveLoyaltyData(uuid, data[0], data[1]);
 
                 return new CashbackResult(true, cashback, pointsEarned);
+            } finally {
+                loyaltyLock.unlock();
             }
         }, asyncExecutor);
     }
@@ -1021,9 +1104,12 @@ public class AdvancedBankingService implements VaultSnapshotAPI, VaultMultiSigAP
             if (player == null) {
                 return new LoyaltyProfile(new UUID(0L, 0L), 0.0, "Bronze", 0.01, 0.0);
             }
-            synchronized (loyaltyLock) {
+            loyaltyLock.lock();
+            try {
                 double[] data = getOrLoadLoyaltyLocked(player.getUniqueId());
                 return buildLoyaltyProfile(player.getUniqueId(), data[0], data[1]);
+            } finally {
+                loyaltyLock.unlock();
             }
         }, asyncExecutor);
     }
@@ -1041,7 +1127,8 @@ public class AdvancedBankingService implements VaultSnapshotAPI, VaultMultiSigAP
             UUID uuid = player.getUniqueId();
             String curr = (rewardCurrency == null || rewardCurrency.isEmpty()) ? "default" : rewardCurrency.toLowerCase();
 
-            synchronized (loyaltyLock) {
+            loyaltyLock.lock();
+            try {
                 double[] data = getOrLoadLoyaltyLocked(uuid);
                 if (data[1] < pointsAmount) {
                     return false;
@@ -1055,6 +1142,8 @@ public class AdvancedBankingService implements VaultSnapshotAPI, VaultMultiSigAP
                 EnterpriseBankingRepository repo = getRepo();
                 if (repo != null) repo.saveLoyaltyData(uuid, data[0], data[1]);
                 return true;
+            } finally {
+                loyaltyLock.unlock();
             }
         }, asyncExecutor);
     }
