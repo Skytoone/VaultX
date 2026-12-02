@@ -73,19 +73,38 @@ public class CreditManager implements VaultCreditAPI {
         return executor != null ? CompletableFuture.supplyAsync(supplier, executor) : CompletableFuture.supplyAsync(supplier);
     }
 
+    /**
+     * Canonical credit score formula (300..850) shared across loans, credit accounts, and placeholders.
+     */
+    public static int computeCreditScore(double balance, double debt, int activeLoansCount) {
+        int score = 650 + (int) Math.min(200, Math.max(0.0, balance) / 1000.0)
+                - (int) Math.min(250, Math.max(0.0, debt) / 500.0)
+                - (Math.max(0, activeLoansCount) * 25);
+        return Math.min(850, Math.max(300, score));
+    }
+
     public CompletableFuture<Integer> updateCreditScoreAsync(OfflinePlayer player, Function<OfflinePlayer, Double> getBalFunc, ExecutorService executor) {
         java.util.function.Supplier<Integer> supplier = () -> {
             if (player == null) return 300;
             double bal = getBalFunc != null ? getBalFunc.apply(player) : 0.0;
-            int score = (int) Math.min(850, Math.max(300, 600 + (bal / 1000.0)));
-
             UUID uuid = player.getUniqueId();
+            LocalFailoverManager failover = LocalFailoverManager.getInstance();
+            double debt = failover != null ? failover.getPlayerDebt(uuid) : 0.0;
+            int activeLoansCount = 0;
+            if (failover != null) {
+                for (net.milkbowl.vault.model.LoanRecord r : failover.getLoansForPlayer(uuid)) {
+                    if ("ACTIVE".equalsIgnoreCase(r.status)) {
+                        activeLoansCount++;
+                    }
+                }
+            }
+            int score = computeCreditScore(bal, debt, activeLoansCount);
+
             Map<String, VaultCreditAPI.CreditAccount> playerMap = getOrLoadPlayerCreditAccounts(uuid);
             VaultCreditAPI.CreditAccount existing = playerMap.getOrDefault("default", new VaultCreditAPI.CreditAccount(uuid, "default", 500.0, 0.0, 700, false));
             VaultCreditAPI.CreditAccount updated = new VaultCreditAPI.CreditAccount(existing.playerUuid(), existing.currency(), existing.overdraftLimit(), existing.currentUsedCredit(), score, existing.isFrozen());
             playerMap.put(existing.currency(), updated);
 
-            LocalFailoverManager failover = LocalFailoverManager.getInstance();
             if (failover != null) {
                 failover.saveCreditAccount(updated);
             }

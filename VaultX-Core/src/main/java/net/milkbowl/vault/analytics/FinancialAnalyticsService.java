@@ -1,7 +1,7 @@
 package net.milkbowl.vault.analytics;
 
 import net.milkbowl.vault.persistence.DatabaseConnectionManager;
-import net.milkbowl.vault.redis.LocalFailoverManager.AnalyticsReportEntry;
+import net.milkbowl.vault.model.AnalyticsReportEntry;
 import org.bukkit.plugin.Plugin;
 
 import java.sql.PreparedStatement;

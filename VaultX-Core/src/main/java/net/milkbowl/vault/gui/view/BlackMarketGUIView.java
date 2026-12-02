@@ -86,7 +86,7 @@ public class BlackMarketGUIView {
 
             if (amountToLaunder > 0) {
                 Economy econ = getEconomy();
-                BlackMarketManager.LaunderingResult res = bm.launder(player, amountToLaunder, econ);
+                net.milkbowl.vault.economy.VaultBlackMarketAPI.LaunderingResult res = bm.launder(player, amountToLaunder, econ);
                 if (!res.isSuccess()) {
                     player.sendMessage(Vault.getMessage("blackmarket.insufficient-dirty", "&cYou do not have enough dirty money to launder that amount!"));
                 } else if (res.isSeized()) {

@@ -70,7 +70,7 @@ public class BlackMarketSubCommand implements SubCommand {
             }
             net.milkbowl.vault.economy.BlackMarketManager bm = Vault.getBlackMarketManager();
             if (bm != null) {
-                net.milkbowl.vault.economy.BlackMarketManager.LaunderingResult res = bm.launder(player, amount, econ);
+                net.milkbowl.vault.economy.VaultBlackMarketAPI.LaunderingResult res = bm.launder(player, amount, econ);
                 if (!res.isSuccess()) {
                     player.sendMessage(parent.getMsg("blackmarket.insufficient-dirty",
                             "§cYou do not have enough dirty money to launder that amount!"));

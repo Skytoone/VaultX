@@ -2,9 +2,9 @@ package net.milkbowl.vault.redis.failover;
 
 import net.milkbowl.vault.persistence.repository.AccountRepository;
 import net.milkbowl.vault.persistence.repository.AuditRepository;
-import net.milkbowl.vault.redis.LocalFailoverManager.AnalyticsReportEntry;
-import net.milkbowl.vault.redis.LocalFailoverManager.LocalEscrowRecord;
-import net.milkbowl.vault.redis.LocalFailoverManager.PendingWebhookRecord;
+import net.milkbowl.vault.model.AnalyticsReportEntry;
+import net.milkbowl.vault.model.LocalEscrowRecord;
+import net.milkbowl.vault.model.PendingWebhookRecord;
 import net.milkbowl.vault.redis.VaultRedisManager;
 
 import java.util.List;

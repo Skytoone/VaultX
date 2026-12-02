@@ -172,8 +172,7 @@ public class VaultPlaceholderExpansion extends PlaceholderExpansion implements L
         if (lowerParams.equals("credit_score")) {
             if (player == null) return "650";
             double bal = econ.getBalance(player);
-            int score = Math.min(850, Math.max(300, 650 + (int) Math.min(200, bal / 1000.0)));
-            return String.valueOf(score);
+            return String.valueOf(net.milkbowl.vault.economy.CreditManager.computeCreditScore(bal, 0.0, 0));
         }
 
         // %vaultx_crypto_balance_<crypto>%

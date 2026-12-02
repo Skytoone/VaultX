@@ -64,7 +64,7 @@ public class ReportSubCommand implements SubCommand {
         sender.sendMessage(parent.getMsg("commands.admin.report-fetching", "§eGenerating inflation analytics report... Please wait."));
 
         parent.runAsync(() -> {
-            List<net.milkbowl.vault.redis.LocalFailoverManager.AnalyticsReportEntry> report = fm.getAnalyticsReport(days);
+            List<net.milkbowl.vault.model.AnalyticsReportEntry> report = fm.getAnalyticsReport(days);
 
             parent.runSync(() -> {
                 if (report.isEmpty()) {
@@ -78,17 +78,17 @@ public class ReportSubCommand implements SubCommand {
                         "§d§l=== VaultX Inflation & Ledger Report (Last %days% Days) ===")
                         .replace("%days%", String.valueOf(days)));
                 Economy econ = parent.getEconomy();
-                Map<String, List<net.milkbowl.vault.redis.LocalFailoverManager.AnalyticsReportEntry>> grouped = new HashMap<>();
-                for (net.milkbowl.vault.redis.LocalFailoverManager.AnalyticsReportEntry entry : report) {
+                Map<String, List<net.milkbowl.vault.model.AnalyticsReportEntry>> grouped = new HashMap<>();
+                for (net.milkbowl.vault.model.AnalyticsReportEntry entry : report) {
                     grouped.computeIfAbsent(entry.currency.toUpperCase(), k -> new ArrayList<>()).add(entry);
                 }
 
-                for (Map.Entry<String, List<net.milkbowl.vault.redis.LocalFailoverManager.AnalyticsReportEntry>> currencyEntry : grouped.entrySet()) {
+                for (Map.Entry<String, List<net.milkbowl.vault.model.AnalyticsReportEntry>> currencyEntry : grouped.entrySet()) {
                     sender.sendMessage(parent.getMsg("commands.admin.report-currency-header", "§bCurrency: §l%currency%")
                             .replace("%currency%", currencyEntry.getKey()));
                     double totalCreated = 0;
                     double totalDestroyed = 0;
-                    for (net.milkbowl.vault.redis.LocalFailoverManager.AnalyticsReportEntry entry : currencyEntry.getValue()) {
+                    for (net.milkbowl.vault.model.AnalyticsReportEntry entry : currencyEntry.getValue()) {
                         totalCreated += entry.created;
                         totalDestroyed += entry.destroyed;
                         String createdStr = econ != null ? econ.format(entry.created) : String.format("%.2f", entry.created);

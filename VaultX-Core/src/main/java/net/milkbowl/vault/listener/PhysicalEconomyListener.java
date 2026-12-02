@@ -5,7 +5,7 @@ import net.milkbowl.vault.economy.Economy;
 import net.milkbowl.vault.economy.MultiCurrencyEconomy;
 import net.milkbowl.vault.economy.EconomyResponse;
 import net.milkbowl.vault.redis.LocalFailoverManager;
-import net.milkbowl.vault.redis.LocalFailoverManager.LocalCheckRecord;
+import net.milkbowl.vault.model.LocalCheckRecord;
 import net.milkbowl.vault.util.VaultXVisuals;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;

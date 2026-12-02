@@ -15,7 +15,7 @@ import net.milkbowl.vault.economy.EconomyResponse;
 import net.milkbowl.vault.economy.OptimizedEconomy;
 import net.milkbowl.vault.economy.VaultLoanAPI;
 import net.milkbowl.vault.redis.LocalFailoverManager;
-import net.milkbowl.vault.redis.LocalFailoverManager.LoanRecord;
+import net.milkbowl.vault.model.LoanRecord;
 
 /**
  * Service encapsulating database-backed credit score computations and loan creation/repayment workflows.
@@ -47,8 +47,7 @@ public class LoanEconomyService implements VaultLoanAPI {
                     }
                 }
             }
-            int score = 650 + (int) Math.min(200, bal / 1000.0) - (int) Math.min(250, debt / 500.0) - (activeLoansCount * 25);
-            return Math.min(850, Math.max(300, score));
+            return net.milkbowl.vault.economy.CreditManager.computeCreditScore(bal, debt, activeLoansCount);
         }, asyncExecutor);
     }
 

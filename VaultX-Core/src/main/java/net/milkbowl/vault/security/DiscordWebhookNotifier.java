@@ -153,10 +153,10 @@ public class DiscordWebhookNotifier {
                 if (failoverManager == null) return;
 
                 long now = System.currentTimeMillis();
-                java.util.List<LocalFailoverManager.PendingWebhookRecord> pending = failoverManager.getPendingWebhooks(now);
+                java.util.List<net.milkbowl.vault.model.PendingWebhookRecord> pending = failoverManager.getPendingWebhooks(now);
                 if (pending == null || pending.isEmpty()) return;
 
-                for (LocalFailoverManager.PendingWebhookRecord record : pending) {
+                for (net.milkbowl.vault.model.PendingWebhookRecord record : pending) {
                     try {
                         boolean success = sendWebhookPayloadDirect(record.payload);
                         if (success) {

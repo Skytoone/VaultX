@@ -75,7 +75,7 @@ public class TransactionsSubCommand implements SubCommand {
 
         parent.runAsync(() -> {
             int pageSize = 8;
-            List<net.milkbowl.vault.redis.LocalFailoverManager.PlayerTransactionRecord> txs = fm
+            List<net.milkbowl.vault.model.PlayerTransactionRecord> txs = fm
                     .getPlayerTransactions(player.getUniqueId(), page, pageSize);
 
             parent.runSync(() -> {
@@ -89,7 +89,7 @@ public class TransactionsSubCommand implements SubCommand {
                 sender.sendMessage(parent.getMsg("commands.transactions.header", "§d§l=== Your Transaction History (Page %page%) ===")
                         .replace("%page%", String.valueOf(page)));
                 java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
-                for (net.milkbowl.vault.redis.LocalFailoverManager.PlayerTransactionRecord tx : txs) {
+                for (net.milkbowl.vault.model.PlayerTransactionRecord tx : txs) {
                     String time = sdf.format(new java.util.Date(tx.timestamp));
                     String actionColor = tx.type.equalsIgnoreCase("WITHDRAW") ? "§c" : "§a";
                     String actionSymbol = tx.type.equalsIgnoreCase("WITHDRAW") ? "[-] " : "[+] ";

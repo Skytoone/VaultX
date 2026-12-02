@@ -123,7 +123,7 @@ public class SubscribeSubCommand implements SubCommand {
                 targetName = targetPlayer.getName() != null ? targetPlayer.getName() : "Unknown";
             }
 
-            List<net.milkbowl.vault.redis.LocalFailoverManager.SubscriptionRecord> existing = fm
+            List<net.milkbowl.vault.model.SubscriptionRecord> existing = fm
                     .getSubscriptionsForSubscriber(player.getUniqueId());
             int limit = parent.getPlugin().getConfig().getInt("subscriptions.max-active-per-player", 10);
             if (limit > 0 && existing.stream().filter(s -> s.status.equalsIgnoreCase("ACTIVE")).count() >= limit) {
@@ -134,7 +134,7 @@ public class SubscribeSubCommand implements SubCommand {
             }
 
             String subId = UUID.randomUUID().toString().substring(0, 8);
-            net.milkbowl.vault.redis.LocalFailoverManager.SubscriptionRecord sub = new net.milkbowl.vault.redis.LocalFailoverManager.SubscriptionRecord(
+            net.milkbowl.vault.model.SubscriptionRecord sub = new net.milkbowl.vault.model.SubscriptionRecord(
                     subId, player.getUniqueId(), targetType, targetVal, amount, currency, hours, 0,
                     System.currentTimeMillis(), "ACTIVE", System.currentTimeMillis());
 
@@ -144,7 +144,7 @@ public class SubscribeSubCommand implements SubCommand {
                     fm.saveSubscription(sub);
                     sm.processSingleSubscription(econ, sub, System.currentTimeMillis());
 
-                    net.milkbowl.vault.redis.LocalFailoverManager.SubscriptionRecord updated = fm.getSubscription(subId);
+                    net.milkbowl.vault.model.SubscriptionRecord updated = fm.getSubscription(subId);
                     parent.runSync(() -> {
                         if (updated != null && updated.status.equalsIgnoreCase("SUSPENDED")) {
                             player.sendMessage(parent.getMsg("commands.subscribe.created-suspended",
@@ -166,7 +166,7 @@ public class SubscribeSubCommand implements SubCommand {
 
         } else if (action.equals("list")) {
             parent.runAsync(() -> {
-                List<net.milkbowl.vault.redis.LocalFailoverManager.SubscriptionRecord> subs = fm
+                List<net.milkbowl.vault.model.SubscriptionRecord> subs = fm
                         .getSubscriptionsForSubscriber(player.getUniqueId());
                 parent.runSync(() -> {
                     if (subs.isEmpty()) {
@@ -175,7 +175,7 @@ public class SubscribeSubCommand implements SubCommand {
                         return;
                     }
                     player.sendMessage(parent.getMsg("commands.subscribe.list-header", "&d&l📬 Your Recurring Subscriptions 📬"));
-                    for (net.milkbowl.vault.redis.LocalFailoverManager.SubscriptionRecord s : subs) {
+                    for (net.milkbowl.vault.model.SubscriptionRecord s : subs) {
                         String tName = s.target;
                         if (s.targetType.equalsIgnoreCase("PLAYER")) {
                             OfflinePlayer pTarget = Bukkit.getOfflinePlayer(UUID.fromString(s.target));
@@ -206,7 +206,7 @@ public class SubscribeSubCommand implements SubCommand {
             }
             String subId = args[2];
             parent.runAsync(() -> {
-                net.milkbowl.vault.redis.LocalFailoverManager.SubscriptionRecord s = fm.getSubscription(subId);
+                net.milkbowl.vault.model.SubscriptionRecord s = fm.getSubscription(subId);
                 if (s == null || !s.subscriber.equals(player.getUniqueId())) {
                     player.sendMessage(parent.getMsg("commands.subscribe.not-found", "§cSubscription not found."));
                     return;
@@ -235,7 +235,7 @@ public class SubscribeSubCommand implements SubCommand {
             }
             String subId = args[2];
             parent.runAsync(() -> {
-                net.milkbowl.vault.redis.LocalFailoverManager.SubscriptionRecord s = fm.getSubscription(subId);
+                net.milkbowl.vault.model.SubscriptionRecord s = fm.getSubscription(subId);
                 if (s == null || !s.subscriber.equals(player.getUniqueId())) {
                     player.sendMessage(parent.getMsg("commands.subscribe.not-found", "§cSubscription not found."));
                     return;
@@ -248,10 +248,10 @@ public class SubscribeSubCommand implements SubCommand {
                 fm.updateSubscriptionBilling(subId, s.lastBilling, System.currentTimeMillis(), "ACTIVE");
                 net.milkbowl.vault.economy.SubscriptionManager sm = Vault.getSubscriptionManager();
                 if (sm != null) {
-                    net.milkbowl.vault.redis.LocalFailoverManager.SubscriptionRecord reloaded = fm.getSubscription(subId);
+                    net.milkbowl.vault.model.SubscriptionRecord reloaded = fm.getSubscription(subId);
                     sm.processSingleSubscription(econ, reloaded, System.currentTimeMillis());
 
-                    net.milkbowl.vault.redis.LocalFailoverManager.SubscriptionRecord updated = fm.getSubscription(subId);
+                    net.milkbowl.vault.model.SubscriptionRecord updated = fm.getSubscription(subId);
                     parent.runSync(() -> {
                         if (updated != null && updated.status.equalsIgnoreCase("SUSPENDED")) {
                             player.sendMessage(parent.getMsg("commands.subscribe.resume-failed",

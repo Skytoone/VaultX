@@ -26,13 +26,6 @@ public class BlackMarketManager implements VaultBlackMarketAPI {
         return stripedLock.getLock(uuid);
     }
 
-    public static class LaunderingResult extends VaultBlackMarketAPI.LaunderingResult {
-        public LaunderingResult(boolean success, boolean seized, double dirtyLaundered, double cleanReceived,
-                double feePaid) {
-            super(success, seized, dirtyLaundered, cleanReceived, feePaid);
-        }
-    }
-
     public BlackMarketManager(Plugin plugin) {
         this.plugin = plugin;
         this.itemHandler = new BlackMarketItemHandler(plugin);

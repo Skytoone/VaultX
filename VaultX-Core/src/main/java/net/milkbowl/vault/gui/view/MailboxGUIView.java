@@ -11,7 +11,7 @@ import org.bukkit.plugin.Plugin;
 
 import net.milkbowl.vault.Vault;
 import net.milkbowl.vault.economy.MailboxManager;
-import net.milkbowl.vault.redis.LocalFailoverManager.MailRecord;
+import net.milkbowl.vault.model.MailRecord;
 import net.milkbowl.vault.util.FoliaScheduler;
 import net.milkbowl.vault.util.VaultXGUI;
 import net.milkbowl.vault.util.VaultXGUI.GUIMailboxHolder;

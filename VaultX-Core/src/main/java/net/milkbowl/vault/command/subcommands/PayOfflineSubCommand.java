@@ -28,7 +28,7 @@ public class PayOfflineSubCommand implements SubCommand {
 
     @Override
     public List<String> getAliases() {
-        return Collections.emptyList();
+        return Collections.singletonList("payout");
     }
 
     @Override

@@ -95,7 +95,7 @@ public class StatsSubCommand implements SubCommand {
                     }
                 } else {
                     if (fm != null) {
-                        net.milkbowl.vault.redis.LocalFailoverManager.LocalCurrencyStats stats = fm.getLocalCurrencyStats(currency);
+                        net.milkbowl.vault.model.LocalCurrencyStats stats = fm.getLocalCurrencyStats(currency);
                         String totalStr = econ != null ? econ.format(stats.totalMoney) : String.format("%.2f", stats.totalMoney);
                         String avgStr = econ != null ? econ.format(stats.averageBalance) : String.format("%.2f", stats.averageBalance);
                         currencyStatsLines.put(currency,
@@ -153,13 +153,13 @@ public class StatsSubCommand implements SubCommand {
 
         parent.runAsync(() -> {
             List<String> currencies = parent.getCurrencies(econ);
-            Map<String, net.milkbowl.vault.redis.LocalFailoverManager.LocalCurrencyStats> currencyStats = new HashMap<>();
+            Map<String, net.milkbowl.vault.model.LocalCurrencyStats> currencyStats = new HashMap<>();
 
             for (String currency : currencies) {
                 if (redisOnline) {
                     net.milkbowl.vault.redis.VaultRedisManager.CurrencyStats stats = redis.getGlobalCurrencyStats(currency);
                     if (stats != null) {
-                        currencyStats.put(currency, new net.milkbowl.vault.redis.LocalFailoverManager.LocalCurrencyStats(stats.totalMoney, stats.accountsCount, stats.averageBalance));
+                        currencyStats.put(currency, new net.milkbowl.vault.model.LocalCurrencyStats(stats.totalMoney, stats.accountsCount, stats.averageBalance));
                     } else {
                         currencyStats.put(currency, fm.getLocalCurrencyStats(currency));
                     }
@@ -192,7 +192,7 @@ public class StatsSubCommand implements SubCommand {
 
                 sender.sendMessage("§b-- Currency Supply & Accounts --");
                 for (String curr : currencies) {
-                    net.milkbowl.vault.redis.LocalFailoverManager.LocalCurrencyStats stats = currencyStats.get(curr);
+                    net.milkbowl.vault.model.LocalCurrencyStats stats = currencyStats.get(curr);
                     double total = stats != null ? stats.totalMoney : 0.0;
                     long accs = stats != null ? stats.accountsCount : 0;
                     double avg = stats != null ? stats.averageBalance : 0.0;

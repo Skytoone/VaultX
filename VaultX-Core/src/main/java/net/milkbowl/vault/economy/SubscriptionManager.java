@@ -2,7 +2,7 @@ package net.milkbowl.vault.economy;
 
 import net.milkbowl.vault.Vault;
 import net.milkbowl.vault.redis.LocalFailoverManager;
-import net.milkbowl.vault.redis.LocalFailoverManager.SubscriptionRecord;
+import net.milkbowl.vault.model.SubscriptionRecord;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;

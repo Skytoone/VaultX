@@ -260,7 +260,7 @@ public class CentralBankManager {
         boolean redisOnline = (redis != null && redis.isOnline());
 
         // Sync custom currency balances (only those modified during this run)
-        List<LocalFailoverManager.CustomBalanceRecord> records = failover.getCustomBalancesUpdatedSince(runTimestamp);
+        List<net.milkbowl.vault.model.CustomBalanceRecord> records = failover.getCustomBalancesUpdatedSince(runTimestamp);
 
         if (redisOnline) {
             redis.publishBalanceUpdatesBulk(records, runTimestamp);
@@ -270,7 +270,7 @@ public class CentralBankManager {
         OptimizedEconomy optEcon = (rsp != null && rsp.getProvider() instanceof OptimizedEconomy) ? (OptimizedEconomy) rsp.getProvider() : null;
 
         if (optEcon != null) {
-            for (LocalFailoverManager.CustomBalanceRecord rec : records) {
+            for (net.milkbowl.vault.model.CustomBalanceRecord rec : records) {
                 // Only update memory cache for locally online players
                 if (Bukkit.getPlayer(rec.uuid) != null) {
                     optEcon.updateCacheFromRedis(rec.uuid, rec.currency, rec.balance);

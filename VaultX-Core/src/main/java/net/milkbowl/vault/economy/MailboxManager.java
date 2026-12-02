@@ -1,7 +1,7 @@
 package net.milkbowl.vault.economy;
 
 import net.milkbowl.vault.Vault;
-import net.milkbowl.vault.redis.LocalFailoverManager.MailRecord;
+import net.milkbowl.vault.model.MailRecord;
 import org.bukkit.Bukkit;
 import org.bukkit.Sound;
 import org.bukkit.entity.Player;

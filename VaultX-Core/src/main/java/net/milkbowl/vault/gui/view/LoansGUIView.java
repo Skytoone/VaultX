@@ -16,7 +16,7 @@ import net.milkbowl.vault.Vault;
 import net.milkbowl.vault.economy.Economy;
 import net.milkbowl.vault.economy.EconomyResponse;
 import net.milkbowl.vault.redis.LocalFailoverManager;
-import net.milkbowl.vault.redis.LocalFailoverManager.LoanRecord;
+import net.milkbowl.vault.model.LoanRecord;
 import net.milkbowl.vault.util.FoliaScheduler;
 import net.milkbowl.vault.util.VaultXGUI;
 import net.milkbowl.vault.util.VaultXGUI.GUILoansHolder;

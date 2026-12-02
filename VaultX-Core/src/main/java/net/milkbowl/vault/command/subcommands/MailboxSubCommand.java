@@ -58,7 +58,7 @@ public class MailboxSubCommand implements SubCommand {
         if (sub.equals("list")) {
             sender.sendMessage(parent.getMsg("commands.mailbox.fetching", "§eFetching your pending messages..."));
             parent.runAsync(() -> {
-                List<net.milkbowl.vault.redis.LocalFailoverManager.MailRecord> mails = Vault.getMailboxManager().getPendingMail(player.getUniqueId());
+                List<net.milkbowl.vault.model.MailRecord> mails = Vault.getMailboxManager().getPendingMail(player.getUniqueId());
                 parent.runSync(() -> {
                     if (mails.isEmpty()) {
                         player.sendMessage(parent.getMsg("commands.mailbox.empty-box",
@@ -67,7 +67,7 @@ public class MailboxSubCommand implements SubCommand {
                     }
                     player.sendMessage(parent.getMsg("commands.mailbox.list-header", "§d§l=== Your Offline Payments ==="));
                     java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm");
-                    for (net.milkbowl.vault.redis.LocalFailoverManager.MailRecord mail : mails) {
+                    for (net.milkbowl.vault.model.MailRecord mail : mails) {
                         player.sendMessage(parent.getMsg("commands.mailbox.list-entry",
                                 "  §7- §e%amount% §7from §f%sender% §7| Message: §7%msg%")
                                 .replace("%amount%", String.format("%.2f", mail.amount) + " " + mail.currency.toUpperCase())

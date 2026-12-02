@@ -10,8 +10,8 @@ import net.milkbowl.vault.persistence.repository.LoanRepository;
 import net.milkbowl.vault.persistence.repository.MailboxRepository;
 import net.milkbowl.vault.persistence.repository.StakingAuctionRepository;
 import net.milkbowl.vault.persistence.repository.SubscriptionRepository;
-import net.milkbowl.vault.redis.LocalFailoverManager.LocalCheckRecord;
-import net.milkbowl.vault.redis.LocalFailoverManager.StockPortfolioEntry;
+import net.milkbowl.vault.model.LocalCheckRecord;
+import net.milkbowl.vault.model.StockPortfolioEntry;
 import org.bukkit.plugin.Plugin;
 
 import java.util.HashMap;

@@ -1,5 +1,7 @@
 package net.milkbowl.vault.redis;
 
+import net.milkbowl.vault.model.*;
+
 import net.milkbowl.vault.economy.VaultAuctionAPI;
 import net.milkbowl.vault.economy.VaultCreditAPI;
 import net.milkbowl.vault.economy.VaultSnapshotAPI.EconomySnapshot;
@@ -23,98 +25,6 @@ import java.util.UUID;
 public class LocalFailoverManager {
 
     private static LocalFailoverManager instance;
-
-    // Nested DTO definitions delegating to net.milkbowl.vault.model for 100% backward compatibility
-
-    public static class CustomBalanceRecord extends net.milkbowl.vault.model.CustomBalanceRecord {
-        public CustomBalanceRecord(UUID uuid, String currency, double balance) {
-            super(uuid, currency, balance);
-        }
-    }
-
-    public static class BankShareholderRecord extends net.milkbowl.vault.model.BankShareholderRecord {
-        public BankShareholderRecord(UUID uuid, String bankName, double shares) {
-            super(uuid, bankName, shares);
-        }
-    }
-
-    public static class LoanRecord extends net.milkbowl.vault.model.LoanRecord {
-        public LoanRecord(String id, UUID borrower, String bankName, double principal, double remaining, double interestRate, long nextBilling, String status) {
-            super(id, borrower, bankName, principal, remaining, interestRate, nextBilling, status);
-        }
-    }
-
-    public static class MailRecord extends net.milkbowl.vault.model.MailRecord {
-        public MailRecord(int id, UUID uuid, String senderName, String message, double amount, String currency, String status, long timestamp) {
-            super(id, uuid, senderName, message, amount, currency, status, timestamp);
-        }
-    }
-
-    public static class SubscriptionRecord extends net.milkbowl.vault.model.SubscriptionRecord {
-        public SubscriptionRecord(String id, UUID subscriber, String targetType, String target, double amount, String currency, int intervalHours, long lastBilling, long nextBilling, String status, long createdAt) {
-            super(id, subscriber, targetType, target, amount, currency, intervalHours, lastBilling, nextBilling, status, createdAt);
-        }
-    }
-
-    public static class AuditRecord extends net.milkbowl.vault.model.AuditRecord {
-        public AuditRecord(long timestamp, String uuid, String name, double amount, String action, String details) {
-            super(timestamp, uuid, name, amount, action, details);
-        }
-    }
-
-    public static class PlayerTransactionRecord extends net.milkbowl.vault.model.PlayerTransactionRecord {
-        public PlayerTransactionRecord(long timestamp, String uuid, String type, String currency, double amount, String otherParty, String category) {
-            super(timestamp, uuid, type, currency, amount, otherParty, category);
-        }
-    }
-
-    public static class PendingSyncRecord extends net.milkbowl.vault.model.PendingSyncRecord {
-        public PendingSyncRecord(String uuid, String currency, double balance, long timestamp) {
-            super(uuid, currency, balance, timestamp);
-        }
-    }
-
-    public static class AnalyticsReportEntry extends net.milkbowl.vault.model.AnalyticsReportEntry {
-        public AnalyticsReportEntry(String currency, String category, double created, double destroyed) {
-            super(currency, category, created, destroyed);
-        }
-    }
-
-    public static class PendingWebhookRecord extends net.milkbowl.vault.model.PendingWebhookRecord {
-        public PendingWebhookRecord(long id, String payload, int attempts, long nextRetry) {
-            super(id, payload, attempts, nextRetry);
-        }
-    }
-
-    public static class LocalEscrowRecord extends net.milkbowl.vault.model.LocalEscrowRecord {
-        public LocalEscrowRecord(String id, String sender, String receiver, double amount, String currency, String status, long timeoutAt) {
-            super(id, sender, receiver, amount, currency, status, timeoutAt);
-        }
-    }
-
-    public static class LocalCheckRecord extends net.milkbowl.vault.model.LocalCheckRecord {
-        public LocalCheckRecord(String id, double amount, String currency, UUID creatorUuid, String status, long createdAt) {
-            super(id, amount, currency, creatorUuid, status, createdAt);
-        }
-        public LocalCheckRecord(String id, double amount, String currency, UUID creatorUuid, String status) {
-            super(id, amount, currency, creatorUuid, status);
-        }
-    }
-
-    public static class StockPortfolioEntry extends net.milkbowl.vault.model.StockPortfolioEntry {
-        public StockPortfolioEntry(String commodity, double shares) {
-            super(commodity, shares);
-        }
-    }
-
-    public static class LocalCurrencyStats extends net.milkbowl.vault.model.LocalCurrencyStats {
-        public LocalCurrencyStats(double totalMoney, int accountsCount, double averageBalance, double transactionVolume24h) {
-            super(totalMoney, accountsCount, averageBalance, transactionVolume24h);
-        }
-        public LocalCurrencyStats(double totalMoney, double averageBalance, double transactionVolume24h) {
-            super(totalMoney, averageBalance, transactionVolume24h);
-        }
-    }
 
     private final Plugin plugin;
     private final net.milkbowl.vault.redis.failover.FailoverStorageRepository storageRepository;

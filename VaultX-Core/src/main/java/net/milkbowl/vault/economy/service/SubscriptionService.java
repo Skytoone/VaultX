@@ -34,7 +34,7 @@ public class SubscriptionService implements VaultSubscriptionAPI {
             int intervalHours = (int) Math.max(1, intervalMs / 3600000L);
             long now = System.currentTimeMillis();
             long nextBilling = now + intervalMs;
-            LocalFailoverManager.SubscriptionRecord sub = new LocalFailoverManager.SubscriptionRecord(
+            net.milkbowl.vault.model.SubscriptionRecord sub = new net.milkbowl.vault.model.SubscriptionRecord(
                     subscriptionId, player.getUniqueId(), "SYSTEM", "SYSTEM", amount,
                     currency == null ? "default" : currency, intervalHours, now, nextBilling, "ACTIVE", now);
             fm.saveSubscription(sub);

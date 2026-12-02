@@ -2,7 +2,7 @@ package net.milkbowl.vault.economy;
 
 import net.milkbowl.vault.Vault;
 import net.milkbowl.vault.redis.LocalFailoverManager;
-import net.milkbowl.vault.redis.LocalFailoverManager.BankShareholderRecord;
+import net.milkbowl.vault.model.BankShareholderRecord;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;

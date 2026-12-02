@@ -12,9 +12,9 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.bukkit.plugin.Plugin;
 
 import net.milkbowl.vault.persistence.DatabaseConnectionManager;
-import net.milkbowl.vault.redis.LocalFailoverManager.AuditRecord;
-import net.milkbowl.vault.redis.LocalFailoverManager.PendingSyncRecord;
-import net.milkbowl.vault.redis.LocalFailoverManager.PlayerTransactionRecord;
+import net.milkbowl.vault.model.AuditRecord;
+import net.milkbowl.vault.model.PendingSyncRecord;
+import net.milkbowl.vault.model.PlayerTransactionRecord;
 
 public class AsyncBatchWriter {
 

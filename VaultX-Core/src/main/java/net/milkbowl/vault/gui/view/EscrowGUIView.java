@@ -15,7 +15,7 @@ import org.bukkit.plugin.Plugin;
 
 import net.milkbowl.vault.Vault;
 import net.milkbowl.vault.redis.EscrowManager;
-import net.milkbowl.vault.redis.EscrowManager.EscrowDetails;
+import net.milkbowl.vault.economy.VaultEscrowAPI.EscrowDetails;
 import net.milkbowl.vault.util.FoliaScheduler;
 import net.milkbowl.vault.util.UUIDCache;
 import net.milkbowl.vault.util.VaultXGUI;

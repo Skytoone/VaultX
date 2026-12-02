@@ -24,7 +24,7 @@ public class AuditSubCommand implements SubCommand {
 
     @Override
     public List<String> getAliases() {
-        return Collections.emptyList();
+        return Collections.singletonList("logs");
     }
 
     @Override
@@ -34,7 +34,7 @@ public class AuditSubCommand implements SubCommand {
 
     @Override
     public boolean execute(CommandSender sender, String label, String[] args) {
-        if (!sender.hasPermission("vault.admin.audit")) {
+        if (!sender.hasPermission("vault.admin.audit") && !sender.hasPermission("vault.admin")) {
             sender.sendMessage(parent.getMsg("general.no-permission", "§cYou do not have permission to execute this command!"));
             return true;
         }

@@ -82,7 +82,7 @@ public class LoanSubCommand implements SubCommand {
             }
         } else if (sub.equals("list")) {
             parent.runAsync(() -> {
-                List<LocalFailoverManager.LoanRecord> loans = fm.getLoansForPlayer(player.getUniqueId());
+                List<net.milkbowl.vault.model.LoanRecord> loans = fm.getLoansForPlayer(player.getUniqueId());
                 double debt = fm.getPlayerDebt(player.getUniqueId());
 
                 parent.runSync(() -> {
@@ -93,7 +93,7 @@ public class LoanSubCommand implements SubCommand {
                     }
 
                     player.sendMessage(parent.getMsg("commands.loan.list-header", "§b§l=== Your VaultX Loans & Debts ==="));
-                    for (LocalFailoverManager.LoanRecord lr : loans) {
+                    for (net.milkbowl.vault.model.LoanRecord lr : loans) {
                         String statusColor = lr.status.equalsIgnoreCase("ACTIVE") ? "§a" : "§7";
                         player.sendMessage(parent.getMsg("commands.loan.list-entry",
                                 "  §7- ID: §e%id% §7| Bank: §f%bank% §7| Remaining: %color%%remaining% §7| Status: %status%")
@@ -117,16 +117,16 @@ public class LoanSubCommand implements SubCommand {
             }
             String loanId = args[2];
             parent.runAsync(() -> {
-                List<LocalFailoverManager.LoanRecord> loans = fm.getLoansForPlayer(player.getUniqueId());
-                LocalFailoverManager.LoanRecord record = null;
-                for (LocalFailoverManager.LoanRecord lr : loans) {
+                List<net.milkbowl.vault.model.LoanRecord> loans = fm.getLoansForPlayer(player.getUniqueId());
+                net.milkbowl.vault.model.LoanRecord record = null;
+                for (net.milkbowl.vault.model.LoanRecord lr : loans) {
                     if (lr.id.equalsIgnoreCase(loanId)) {
                         record = lr;
                         break;
                     }
                 }
 
-                final LocalFailoverManager.LoanRecord finalRec = record;
+                final net.milkbowl.vault.model.LoanRecord finalRec = record;
                 parent.runSync(() -> {
                     if (finalRec == null) {
                         player.sendMessage(parent.getMsg("commands.loan.loan-not-found", "§cLoan not found."));

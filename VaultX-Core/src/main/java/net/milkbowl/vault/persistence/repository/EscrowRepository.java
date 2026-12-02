@@ -47,7 +47,7 @@ public class EscrowRepository {
             }
         }
 
-        LocalFailoverManager.LocalEscrowRecord localRecord = failoverManager.getLocalEscrow(escrowId);
+        net.milkbowl.vault.model.LocalEscrowRecord localRecord = failoverManager.getLocalEscrow(escrowId);
         if (localRecord != null) {
             return new EscrowDetails(
                     localRecord.id,
@@ -109,8 +109,8 @@ public class EscrowRepository {
             }
         }
 
-        List<LocalFailoverManager.LocalEscrowRecord> localList = failoverManager.getLocalEscrowsForPlayer(player.getUniqueId());
-        for (LocalFailoverManager.LocalEscrowRecord record : localList) {
+        List<net.milkbowl.vault.model.LocalEscrowRecord> localList = failoverManager.getLocalEscrowsForPlayer(player.getUniqueId());
+        for (net.milkbowl.vault.model.LocalEscrowRecord record : localList) {
             list.add(new EscrowDetails(
                     record.id,
                     UUID.fromString(record.sender),

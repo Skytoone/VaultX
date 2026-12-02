@@ -2,7 +2,7 @@ package net.milkbowl.vault.persistence.repository;
 
 import net.milkbowl.vault.economy.VaultSnapshotAPI.EconomySnapshot;
 import net.milkbowl.vault.persistence.DatabaseConnectionManager;
-import net.milkbowl.vault.redis.LocalFailoverManager.CustomBalanceRecord;
+import net.milkbowl.vault.model.CustomBalanceRecord;
 import net.milkbowl.vault.redis.VaultRedisManager;
 import net.milkbowl.vault.util.UUIDCache;
 import org.bukkit.plugin.Plugin;

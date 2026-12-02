@@ -1,5 +1,6 @@
 package net.milkbowl.vault.redis.service;
 
+import net.milkbowl.vault.redis.VaultRedisManager.LeaderboardEntry;
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.Plugin;
 import redis.clients.jedis.Jedis;
@@ -18,16 +19,6 @@ import java.util.concurrent.TimeUnit;
  * Handles Redis leaderboard calculation, stats updating via Lua scripts, and in-memory leaderboard caching.
  */
 public class RedisLeaderboardService {
-
-    public static class LeaderboardEntry {
-        public final String name;
-        public final double balance;
-
-        public LeaderboardEntry(String name, double balance) {
-            this.name = name;
-            this.balance = balance;
-        }
-    }
 
     private final Plugin plugin;
     private final JedisPool pool;

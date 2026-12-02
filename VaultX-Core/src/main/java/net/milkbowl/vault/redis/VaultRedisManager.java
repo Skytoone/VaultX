@@ -425,26 +425,9 @@ public class VaultRedisManager {
         }
     }
 
-    private final java.util.Map<String, java.util.AbstractMap.SimpleImmutableEntry<List<RedisLeaderboardService.LeaderboardEntry>, List<LeaderboardEntry>>> cachedConvertedLeaderboards = new java.util.concurrent.ConcurrentHashMap<>();
-
     public List<LeaderboardEntry> getLeaderboard(String currency) {
         if (leaderboardService != null) {
-            String key = (currency == null ? "default" : currency);
-            List<RedisLeaderboardService.LeaderboardEntry> entries = leaderboardService.getCachedLeaderboard(key);
-            if (entries.isEmpty()) {
-                return java.util.Collections.emptyList();
-            }
-            var cached = cachedConvertedLeaderboards.get(key);
-            if (cached != null && cached.getKey() == entries) {
-                return cached.getValue();
-            }
-            List<LeaderboardEntry> result = new ArrayList<>(entries.size());
-            for (RedisLeaderboardService.LeaderboardEntry e : entries) {
-                result.add(new LeaderboardEntry(e.name, e.balance));
-            }
-            List<LeaderboardEntry> unmodifiable = java.util.Collections.unmodifiableList(result);
-            cachedConvertedLeaderboards.put(key, new java.util.AbstractMap.SimpleImmutableEntry<>(entries, unmodifiable));
-            return unmodifiable;
+            return leaderboardService.getCachedLeaderboard(currency);
         }
         return java.util.Collections.emptyList();
     }
@@ -564,9 +547,9 @@ public class VaultRedisManager {
     }
 
     public void publishBalanceUpdatesBulk(
-            java.util.List<net.milkbowl.vault.redis.LocalFailoverManager.CustomBalanceRecord> records, long timestamp) {
+            java.util.List<net.milkbowl.vault.model.CustomBalanceRecord> records, long timestamp) {
         if (!isOnline()) {
-            for (net.milkbowl.vault.redis.LocalFailoverManager.CustomBalanceRecord rec : records) {
+            for (net.milkbowl.vault.model.CustomBalanceRecord rec : records) {
                 failoverManager.queueBalanceSync(rec.uuid, rec.currency, rec.balance);
             }
             return;
@@ -574,7 +557,7 @@ public class VaultRedisManager {
         try (redis.clients.jedis.Jedis jedis = pool.getResource()) {
             String sha1 = scriptService.getOrLoadSha1(jedis);
             redis.clients.jedis.Pipeline pipeline = jedis.pipelined();
-            for (net.milkbowl.vault.redis.LocalFailoverManager.CustomBalanceRecord rec : records) {
+            for (net.milkbowl.vault.model.CustomBalanceRecord rec : records) {
                 String curr = (rec.currency == null ? "default" : rec.currency).toLowerCase();
                 String uuidStr = rec.uuid.toString();
                 pipeline.hset("vaultx:balances:" + uuidStr, curr, String.valueOf(rec.balance));
@@ -588,7 +571,7 @@ public class VaultRedisManager {
         } catch (Exception e) {
             plugin.getLogger().warning(
                     "[VaultRedis] Failed to bulk publish balance updates. Queueing locally: " + e.getMessage());
-            for (net.milkbowl.vault.redis.LocalFailoverManager.CustomBalanceRecord rec : records) {
+            for (net.milkbowl.vault.model.CustomBalanceRecord rec : records) {
                 failoverManager.queueBalanceSync(rec.uuid, rec.currency, rec.balance);
             }
         }

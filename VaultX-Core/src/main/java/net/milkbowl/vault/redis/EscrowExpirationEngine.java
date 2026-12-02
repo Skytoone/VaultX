@@ -40,8 +40,8 @@ public class EscrowExpirationEngine {
                     plugin.getLogger().warning("[VaultX Escrow] Error in Redis auto-refund scheduler: " + e.getMessage());
                 }
             } else {
-                List<LocalFailoverManager.LocalEscrowRecord> expired = failoverManager.getExpiredPendingLocalEscrows(now);
-                for (LocalFailoverManager.LocalEscrowRecord record : expired) {
+                List<net.milkbowl.vault.model.LocalEscrowRecord> expired = failoverManager.getExpiredPendingLocalEscrows(now);
+                for (net.milkbowl.vault.model.LocalEscrowRecord record : expired) {
                     escrowAPI.refundEscrow(record.id, Bukkit.getConsoleSender()).thenAccept(result -> {
                         if (result.success) {
                             plugin.getLogger().info("[VaultX Escrow] Auto-refunded expired local escrow " + record.id);

@@ -71,7 +71,7 @@ public class AdminSecurityHandler {
 
         parent.runAsync(() -> {
             int pageSize = 6;
-            List<net.milkbowl.vault.redis.LocalFailoverManager.AuditRecord> records;
+            List<net.milkbowl.vault.model.AuditRecord> records;
 
             if (targetStr.equalsIgnoreCase("all")) {
                 records = fm.getSecurityAuditsAll(page, pageSize);
@@ -96,7 +96,7 @@ public class AdminSecurityHandler {
                 sender.sendMessage(parent.getMsg("commands.admin.audit-header", "§b§l=== VaultX Security Audits (Page %page%) ===")
                         .replace("%page%", String.valueOf(page)));
                 java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
-                for (net.milkbowl.vault.redis.LocalFailoverManager.AuditRecord r : records) {
+                for (net.milkbowl.vault.model.AuditRecord r : records) {
                     String time = sdf.format(new java.util.Date(r.timestamp));
                     String actionColor = r.action.startsWith("BLOCKED") || r.action.equals("FREEZE")
                             || r.action.contains("SPIKE") ? "§c" : "§a";
@@ -161,7 +161,7 @@ public class AdminSecurityHandler {
                 int exportedCount;
                 StringBuilder content = new StringBuilder();
                 if ("audits".equals(dataType)) {
-                    List<net.milkbowl.vault.redis.LocalFailoverManager.AuditRecord> records;
+                    List<net.milkbowl.vault.model.AuditRecord> records;
                     if ("all".equalsIgnoreCase(targetStr)) {
                         records = fm.getSecurityAuditsAll(1, 5000);
                     } else {
@@ -203,7 +203,7 @@ public class AdminSecurityHandler {
                         }
                     }
                 } else {
-                    List<net.milkbowl.vault.redis.LocalFailoverManager.PlayerTransactionRecord> records;
+                    List<net.milkbowl.vault.model.PlayerTransactionRecord> records;
                     if ("all".equalsIgnoreCase(targetStr)) {
                         records = fm.getAllPlayerTransactions(5000);
                     } else {

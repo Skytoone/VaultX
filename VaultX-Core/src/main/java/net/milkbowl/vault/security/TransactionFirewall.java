@@ -410,7 +410,7 @@ public class TransactionFirewall implements VaultFirewallAPI {
                 }
             }
             if (currentSupply == 0.0) {
-                net.milkbowl.vault.redis.LocalFailoverManager.LocalCurrencyStats stats = fm.getLocalCurrencyStats("default");
+                net.milkbowl.vault.model.LocalCurrencyStats stats = fm.getLocalCurrencyStats("default");
                 if (stats != null) {
                     currentSupply = stats.totalMoney;
                 }

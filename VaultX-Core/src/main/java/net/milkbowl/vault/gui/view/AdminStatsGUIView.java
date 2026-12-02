@@ -13,7 +13,7 @@ import net.milkbowl.vault.economy.CentralBankManager;
 import net.milkbowl.vault.economy.Economy;
 import net.milkbowl.vault.economy.MultiCurrencyEconomy;
 import net.milkbowl.vault.redis.LocalFailoverManager;
-import net.milkbowl.vault.redis.LocalFailoverManager.LocalCurrencyStats;
+import net.milkbowl.vault.model.LocalCurrencyStats;
 import net.milkbowl.vault.redis.VaultRedisManager;
 import net.milkbowl.vault.redis.VaultRedisManager.CurrencyStats;
 import net.milkbowl.vault.redis.VaultRedisManager.LeaderboardEntry;

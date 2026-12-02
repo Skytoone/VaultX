@@ -6,7 +6,7 @@ import net.milkbowl.vault.economy.EconomyResponse;
 import net.milkbowl.vault.economy.MultiCurrencyEconomy;
 import net.milkbowl.vault.economy.VaultRollbackAPI;
 import net.milkbowl.vault.redis.LocalFailoverManager;
-import net.milkbowl.vault.redis.LocalFailoverManager.PlayerTransactionRecord;
+import net.milkbowl.vault.model.PlayerTransactionRecord;
 import net.milkbowl.vault.security.TransactionFirewall;
 import net.milkbowl.vault.util.MoneyMath;
 import org.bukkit.Bukkit;

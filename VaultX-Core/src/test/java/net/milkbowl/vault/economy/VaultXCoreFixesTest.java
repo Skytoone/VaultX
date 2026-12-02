@@ -123,7 +123,7 @@ class VaultXCoreFixesTest {
         UUID creator = UUID.randomUUID();
         failoverManager.saveCheck(checkId, 250.0, "default", creator);
 
-        LocalFailoverManager.LocalCheckRecord record = failoverManager.getCheck(checkId);
+        net.milkbowl.vault.model.LocalCheckRecord record = failoverManager.getCheck(checkId);
         assertNotNull(record);
         assertEquals("ACTIVE", record.status);
         assertTrue(record.createdAt > 0, "Check createdAt timestamp should be persisted");
@@ -439,7 +439,7 @@ class VaultXCoreFixesTest {
             assertFalse(bm.launder(player, Double.NaN, failingEcon).isSuccess());
             assertFalse(bm.launder(player, Double.POSITIVE_INFINITY, failingEcon).isSuccess());
 
-            BlackMarketManager.LaunderingResult res = bm.launder(player, 200.0, failingEcon);
+            VaultBlackMarketAPI.LaunderingResult res = bm.launder(player, 200.0, failingEcon);
             assertFalse(res.isSuccess(), "Launder should fail when clean deposit fails");
             assertEquals(500.0, bm.getDirtyBalance(player), 0.001, "Dirty money must be refunded on deposit failure");
         } finally {

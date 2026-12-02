@@ -149,7 +149,7 @@ public class EscrowSubCommand implements SubCommand {
                         }
                         sender.sendMessage(parent.getMsg("commands.escrow.header", "§b§l=== Your Active Escrows ==="));
                         java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
-                        for (net.milkbowl.vault.redis.EscrowManager.EscrowDetails desc : list) {
+                        for (net.milkbowl.vault.economy.VaultEscrowAPI.EscrowDetails desc : list) {
                             String role = desc.sender.equals(player.getUniqueId()) ? "§a[SENDER]" : "§d[RECEIVER]";
                             String time = sdf.format(new java.util.Date(desc.timeoutAt));
                             Economy econ = parent.getEconomy();

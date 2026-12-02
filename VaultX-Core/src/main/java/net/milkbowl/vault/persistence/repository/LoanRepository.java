@@ -1,7 +1,7 @@
 package net.milkbowl.vault.persistence.repository;
 
 import net.milkbowl.vault.persistence.DatabaseConnectionManager;
-import net.milkbowl.vault.redis.LocalFailoverManager.LoanRecord;
+import net.milkbowl.vault.model.LoanRecord;
 import org.bukkit.plugin.Plugin;
 
 import java.sql.PreparedStatement;

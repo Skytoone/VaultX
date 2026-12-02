@@ -1,11 +1,11 @@
 package net.milkbowl.vault.persistence.repository;
 
 import net.milkbowl.vault.persistence.DatabaseConnectionManager;
-import net.milkbowl.vault.redis.LocalFailoverManager.AnalyticsReportEntry;
-import net.milkbowl.vault.redis.LocalFailoverManager.AuditRecord;
-import net.milkbowl.vault.redis.LocalFailoverManager.LocalEscrowRecord;
-import net.milkbowl.vault.redis.LocalFailoverManager.PendingWebhookRecord;
-import net.milkbowl.vault.redis.LocalFailoverManager.PlayerTransactionRecord;
+import net.milkbowl.vault.model.AnalyticsReportEntry;
+import net.milkbowl.vault.model.AuditRecord;
+import net.milkbowl.vault.model.LocalEscrowRecord;
+import net.milkbowl.vault.model.PendingWebhookRecord;
+import net.milkbowl.vault.model.PlayerTransactionRecord;
 import net.milkbowl.vault.redis.VaultRedisManager;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;

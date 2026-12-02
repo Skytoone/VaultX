@@ -1,7 +1,7 @@
 package net.milkbowl.vault.persistence.repository;
 
 import net.milkbowl.vault.persistence.DatabaseConnectionManager;
-import net.milkbowl.vault.redis.LocalFailoverManager.SubscriptionRecord;
+import net.milkbowl.vault.model.SubscriptionRecord;
 import org.bukkit.plugin.Plugin;
 
 import java.sql.PreparedStatement;

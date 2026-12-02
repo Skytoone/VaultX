@@ -52,23 +52,8 @@ public class EscrowManager implements VaultEscrowAPI {
         return rsp != null ? rsp.getProvider() : null;
     }
 
-    public static class EscrowDetails extends VaultEscrowAPI.EscrowDetails {
-        public EscrowDetails(String id, UUID sender, UUID receiver, double amount, String currency, String status, long timeoutAt) {
-            super(id, sender, receiver, amount, currency, status, timeoutAt);
-        }
-    }
-
-    public static class EscrowResult extends VaultEscrowAPI.EscrowResult {
-        public EscrowResult(boolean success, String message, String escrowId) {
-            super(success, message, escrowId);
-        }
-    }
-
-    public EscrowDetails getEscrow(String escrowId) {
-        VaultEscrowAPI.EscrowDetails d = escrowRepository.getEscrow(escrowId);
-        if (d == null) return null;
-        if (d instanceof EscrowDetails) return (EscrowDetails) d;
-        return new EscrowDetails(d.id, d.sender, d.receiver, d.amount, d.currency, d.status, d.timeoutAt);
+    public VaultEscrowAPI.EscrowDetails getEscrow(String escrowId) {
+        return escrowRepository.getEscrow(escrowId);
     }
 
     public java.util.concurrent.CompletableFuture<VaultEscrowAPI.EscrowResult> startEscrow(Player sender, OfflinePlayer receiver, double amount, String currency, long timeoutSec) {
