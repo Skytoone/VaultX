@@ -97,3 +97,9 @@ permissions:
   vault.firewall.bypass:
     description: Allows bypassing the security firewall checks
     default: op
+  vault.admin.rollback:
+    description: Allows rolling back player transactions and anti-dupe chains
+    default: op
+  vault.admin.trace:
+    description: Allows tracing outgoing money flows and freezing tainted chains
+    default: op

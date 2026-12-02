@@ -256,6 +256,95 @@ public class AuditRepository {
         }, new ArrayList<>(), "Failed to load player transactions");
     }
 
+    public List<PlayerTransactionRecord> getPlayerTransactionsSince(UUID uuid, long sinceTimestamp, String currencyFilter) {
+        if (uuid == null) return new ArrayList<>();
+        boolean filterCurrency = currencyFilter != null && !currencyFilter.isEmpty() && !currencyFilter.equalsIgnoreCase("all");
+        String query = filterCurrency
+                ? "SELECT timestamp, uuid, type, currency, amount, other_party, category FROM player_transactions WHERE uuid = ? AND timestamp >= ? AND currency = ? ORDER BY id ASC"
+                : "SELECT timestamp, uuid, type, currency, amount, other_party, category FROM player_transactions WHERE uuid = ? AND timestamp >= ? ORDER BY id ASC";
+        return dbManager.executeDatabaseQuery(conn -> {
+            List<PlayerTransactionRecord> list = new ArrayList<>();
+            try (PreparedStatement pstmt = conn.prepareStatement(query)) {
+                pstmt.setString(1, uuid.toString());
+                pstmt.setLong(2, sinceTimestamp);
+                if (filterCurrency) {
+                    pstmt.setString(3, currencyFilter.toLowerCase());
+                }
+                try (ResultSet rs = pstmt.executeQuery()) {
+                    while (rs.next()) {
+                        list.add(new PlayerTransactionRecord(
+                                rs.getLong("timestamp"),
+                                rs.getString("uuid"),
+                                rs.getString("type"),
+                                rs.getString("currency"),
+                                rs.getDouble("amount"),
+                                rs.getString("other_party"),
+                                rs.getString("category")
+                        ));
+                    }
+                }
+            }
+            return list;
+        }, new ArrayList<>(), "Failed to load player transactions since timestamp");
+    }
+
+    public void savePlayerTransfer(UUID senderUuid, UUID receiverUuid, String currency, double amount, String source) {
+        if (senderUuid == null || receiverUuid == null || amount <= 0) return;
+        String query = "INSERT INTO player_transfers (timestamp, sender_uuid, receiver_uuid, currency, amount, source) VALUES (?, ?, ?, ?, ?, ?)";
+        long now = System.currentTimeMillis();
+        String curr = (currency == null || currency.isEmpty()) ? "default" : currency.toLowerCase();
+        String src = (source == null || source.isEmpty()) ? "TRANSFER" : source.toUpperCase();
+        dbManager.executeDatabaseOperation(conn -> {
+            try (PreparedStatement pstmt = conn.prepareStatement(query)) {
+                pstmt.setLong(1, now);
+                pstmt.setString(2, senderUuid.toString());
+                pstmt.setString(3, receiverUuid.toString());
+                pstmt.setString(4, curr);
+                pstmt.setDouble(5, amount);
+                pstmt.setString(6, src);
+                pstmt.executeUpdate();
+            }
+        }, "Failed to save player transfer");
+    }
+
+    public List<net.milkbowl.vault.economy.VaultRollbackAPI.TransferEdge> getOutgoingTransfersBatchSince(
+            java.util.Collection<UUID> senderUuids, long sinceTimestamp) {
+        if (senderUuids == null || senderUuids.isEmpty()) return new ArrayList<>();
+        StringBuilder placeholders = new StringBuilder();
+        int count = senderUuids.size();
+        for (int i = 0; i < count; i++) {
+            if (i > 0) placeholders.append(',');
+            placeholders.append('?');
+        }
+        String query = "SELECT timestamp, sender_uuid, receiver_uuid, currency, amount, source " +
+                "FROM player_transfers WHERE sender_uuid IN (" + placeholders + ") AND timestamp >= ? ORDER BY timestamp ASC";
+        return dbManager.executeDatabaseQuery(conn -> {
+            List<net.milkbowl.vault.economy.VaultRollbackAPI.TransferEdge> edges = new ArrayList<>();
+            try (PreparedStatement pstmt = conn.prepareStatement(query)) {
+                int idx = 1;
+                for (UUID u : senderUuids) {
+                    pstmt.setString(idx++, u.toString());
+                }
+                pstmt.setLong(idx, sinceTimestamp);
+                try (ResultSet rs = pstmt.executeQuery()) {
+                    while (rs.next()) {
+                        try {
+                            edges.add(new net.milkbowl.vault.economy.VaultRollbackAPI.TransferEdge(
+                                    rs.getLong("timestamp"),
+                                    UUID.fromString(rs.getString("sender_uuid")),
+                                    UUID.fromString(rs.getString("receiver_uuid")),
+                                    rs.getString("currency"),
+                                    rs.getDouble("amount"),
+                                    rs.getString("source")
+                            ));
+                        } catch (IllegalArgumentException ignored) {}
+                    }
+                }
+            }
+            return edges;
+        }, new ArrayList<>(), "Failed to query outgoing player transfers");
+    }
+
     public List<PlayerTransactionRecord> getAllPlayerTransactions(int limit) {
         String query = "SELECT timestamp, uuid, type, currency, amount, other_party, category FROM player_transactions ORDER BY id DESC LIMIT ?";
         return dbManager.executeDatabaseQuery(conn -> {

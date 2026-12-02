@@ -107,6 +107,8 @@ public class VaultXCommand implements CommandExecutor, TabCompleter {
         registerSubCommand(new net.milkbowl.vault.command.subcommands.AnalyticsSubCommand(this));
         registerSubCommand(new net.milkbowl.vault.command.subcommands.BoosterSubCommand(this));
         registerSubCommand(new net.milkbowl.vault.command.subcommands.AuditSubCommand(this));
+        registerSubCommand(new net.milkbowl.vault.command.subcommands.RollbackSubCommand(this));
+        registerSubCommand(new net.milkbowl.vault.command.subcommands.TraceSubCommand(this));
         registerSubCommand(new net.milkbowl.vault.command.subcommands.PayOfflineSubCommand(this));
         registerSubCommand(new net.milkbowl.vault.command.subcommands.StatsSubCommand(this));
         registerSubCommand(new net.milkbowl.vault.command.subcommands.LogsSubCommand(this));

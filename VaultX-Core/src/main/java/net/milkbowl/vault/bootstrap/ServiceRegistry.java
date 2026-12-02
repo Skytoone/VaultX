@@ -50,6 +50,7 @@ public class ServiceRegistry {
     private net.milkbowl.vault.economy.service.InflationEconomyService inflationEconomyService;
     private net.milkbowl.vault.economy.service.AnalyticsService analyticsService;
     private net.milkbowl.vault.economy.service.AuditService auditService;
+    private net.milkbowl.vault.economy.service.AntiDupeRollbackService rollbackService;
 
     // Shared singleton managers (instantiated once, never duplicated per wrapped economy)
     private net.milkbowl.vault.economy.CryptoManager cryptoManager;
@@ -241,6 +242,17 @@ public class ServiceRegistry {
         this.auditService = auditService;
     }
 
+    public net.milkbowl.vault.economy.service.AntiDupeRollbackService getRollbackService() {
+        if (rollbackService == null) {
+            rollbackService = new net.milkbowl.vault.economy.service.AntiDupeRollbackService(getSharedAsyncExecutor());
+        }
+        return rollbackService;
+    }
+
+    public void setRollbackService(net.milkbowl.vault.economy.service.AntiDupeRollbackService rollbackService) {
+        this.rollbackService = rollbackService;
+    }
+
     public List<OptimizedEconomy> getWrappedEconomies() {
         return wrappedEconomies;
     }
@@ -384,6 +396,7 @@ public class ServiceRegistry {
         inflationEconomyService = null;
         analyticsService = null;
         auditService = null;
+        rollbackService = null;
         cryptoManager = null;
         auctionManager = null;
         stakingManager = null;

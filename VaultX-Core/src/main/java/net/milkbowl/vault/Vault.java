@@ -205,6 +205,10 @@ public class Vault extends JavaPlugin {
         return serviceRegistry.getAuditService();
     }
 
+    public static net.milkbowl.vault.economy.VaultRollbackAPI getRollbackAPI() {
+        return serviceRegistry.getRollbackService();
+    }
+
     public static net.milkbowl.vault.economy.CryptoManager getCryptoManager() {
         return serviceRegistry.getCryptoManager();
     }

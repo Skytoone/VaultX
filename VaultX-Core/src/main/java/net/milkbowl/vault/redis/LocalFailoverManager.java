@@ -279,6 +279,19 @@ public class LocalFailoverManager {
         return getAuditRepository().getPlayerTransactions(uuid, page, pageSize);
     }
 
+    public List<PlayerTransactionRecord> getPlayerTransactionsSince(UUID uuid, long sinceTimestamp, String currencyFilter) {
+        return getAuditRepository().getPlayerTransactionsSince(uuid, sinceTimestamp, currencyFilter);
+    }
+
+    public void savePlayerTransfer(UUID senderUuid, UUID receiverUuid, String currency, double amount, String source) {
+        getAuditRepository().savePlayerTransfer(senderUuid, receiverUuid, currency, amount, source);
+    }
+
+    public List<net.milkbowl.vault.economy.VaultRollbackAPI.TransferEdge> getOutgoingTransfersBatchSince(
+            java.util.Collection<UUID> senderUuids, long sinceTimestamp) {
+        return getAuditRepository().getOutgoingTransfersBatchSince(senderUuids, sinceTimestamp);
+    }
+
     public List<PlayerTransactionRecord> getAllPlayerTransactions(int limit) {
         return getAuditRepository().getAllPlayerTransactions(limit);
     }

@@ -130,6 +130,12 @@ public class PaySubCommand implements SubCommand {
                 if (Vault.getFirewall() != null) {
                     Vault.getFirewall().recordTransfer(player, target, amount);
                 }
+                var fm = Vault.getFailoverManager();
+                if (fm != null) {
+                    final double transferred = depositAmount;
+                    net.milkbowl.vault.util.FoliaScheduler.runAsync(parent.getPlugin(), () ->
+                            fm.savePlayerTransfer(player.getUniqueId(), target.getUniqueId(), "default", transferred, "PAY"));
+                }
             } else {
                 sender.sendMessage(parent.getMsg("commands.pay.tx-failed", "&cTransaction failed: %error%")
                         .replace("%error%", withdrawRes.errorMessage));
@@ -163,6 +169,13 @@ public class PaySubCommand implements SubCommand {
                             ? Vault.getExchangeRateManager().getRate(currency) : 1.0;
                     double amountInDefault = amount * rate;
                     Vault.getFirewall().recordTransfer(player, target, amountInDefault);
+                }
+                var fm = Vault.getFailoverManager();
+                if (fm != null) {
+                    final double transferred = depositAmount;
+                    final String currName = currency;
+                    net.milkbowl.vault.util.FoliaScheduler.runAsync(parent.getPlugin(), () ->
+                            fm.savePlayerTransfer(player.getUniqueId(), target.getUniqueId(), currName, transferred, "PAY"));
                 }
             } else {
                 sender.sendMessage(parent.getMsg("commands.pay.tx-failed", "&cTransaction failed: %error%")

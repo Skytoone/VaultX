@@ -299,6 +299,15 @@ public class DatabaseSchemaMigrator {
                         "total_spent " + doubleType + " NOT NULL, " +
                         "loyalty_points " + doubleType + " NOT NULL)");
 
+                stmt.execute("CREATE TABLE IF NOT EXISTS player_transfers (" +
+                        "id " + autoIncrementKey + ", " +
+                        "timestamp " + bigintType + " NOT NULL, " +
+                        "sender_uuid VARCHAR(36) NOT NULL, " +
+                        "receiver_uuid VARCHAR(36) NOT NULL, " +
+                        "currency VARCHAR(32) NOT NULL, " +
+                        "amount " + doubleType + " NOT NULL, " +
+                        "source VARCHAR(32) NOT NULL)");
+
                 try {
                     stmt.execute("ALTER TABLE active_checks ADD COLUMN created_at " + bigintType + " NOT NULL DEFAULT 0");
                 } catch (SQLException ignored) {}
@@ -312,6 +321,8 @@ public class DatabaseSchemaMigrator {
                 } catch (SQLException ignored) {}
 
                 if (isMySQL) {
+                    createIndexMySQL(conn, plugin, "player_transfers", "idx_player_transfers_sender_ts", "sender_uuid, timestamp");
+                    createIndexMySQL(conn, plugin, "player_transfers", "idx_player_transfers_receiver_ts", "receiver_uuid, timestamp");
                     createIndexMySQL(conn, plugin, "custom_currency_balances", "idx_custom_currency_balances_curr_bal", "currency, balance DESC");
                     createIndexMySQL(conn, plugin, "custom_currency_balances", "idx_custom_currency_balances_updated", "last_updated");
                     createIndexMySQL(conn, plugin, "player_stocks", "idx_player_stocks_commodity", "commodity");
@@ -408,6 +419,16 @@ public class DatabaseSchemaMigrator {
                         stmt.execute("CREATE INDEX IF NOT EXISTS idx_player_transactions_curr_ts ON player_transactions (currency, timestamp)");
                     } catch (SQLException e) {
                         plugin.getLogger().warning("[Vault Failover] Could not create currency/timestamp index on player_transactions: " + e.getMessage());
+                    }
+                    try {
+                        stmt.execute("CREATE INDEX IF NOT EXISTS idx_player_transfers_sender_ts ON player_transfers (sender_uuid, timestamp)");
+                    } catch (SQLException e) {
+                        plugin.getLogger().warning("[Vault Failover] Could not create sender index on player_transfers: " + e.getMessage());
+                    }
+                    try {
+                        stmt.execute("CREATE INDEX IF NOT EXISTS idx_player_transfers_receiver_ts ON player_transfers (receiver_uuid, timestamp)");
+                    } catch (SQLException e) {
+                        plugin.getLogger().warning("[Vault Failover] Could not create receiver index on player_transfers: " + e.getMessage());
                     }
                 }
             }

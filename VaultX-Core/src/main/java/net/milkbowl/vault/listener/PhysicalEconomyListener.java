@@ -176,6 +176,9 @@ public class PhysicalEconomyListener implements Listener {
 
                                         fm.savePlayerTransaction(player.getUniqueId(), "DEPOSIT_CHECK", finalCurrency, finalAmount, creatorName);
                                         fm.savePlayerTransaction(creatorUuid, "CLAIMED_CHECK", finalCurrency, finalAmount, player.getName());
+                                        if (!creatorUuid.equals(player.getUniqueId())) {
+                                            fm.savePlayerTransfer(creatorUuid, player.getUniqueId(), finalCurrency, finalAmount, "CHECK");
+                                        }
                                     });
 
                                     CLAIMING_CHECKS.remove(finalCheckId);
