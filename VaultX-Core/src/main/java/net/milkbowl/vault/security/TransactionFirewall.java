@@ -21,7 +21,7 @@ public class TransactionFirewall implements VaultFirewallAPI {
     private final File frozenFile;
     private final File auditLogFile;
     private YamlConfiguration frozenConfig;
-    private final FirewallWebhookNotifier webhookNotifier;
+    private final DiscordWebhookNotifier webhookNotifier;
     private final AnomalyDetector anomalyDetector;
     private final java.util.concurrent.locks.ReentrantLock configLock = new java.util.concurrent.locks.ReentrantLock();
     private final java.util.concurrent.locks.ReentrantLock auditLogLock = new java.util.concurrent.locks.ReentrantLock();
@@ -55,7 +55,7 @@ public class TransactionFirewall implements VaultFirewallAPI {
         this.plugin = plugin;
         this.frozenFile = new File(plugin.getDataFolder(), "frozen_players.yml");
         this.auditLogFile = new File(plugin.getDataFolder(), "security_audit.log");
-        this.webhookNotifier = new FirewallWebhookNotifier(plugin);
+        this.webhookNotifier = new DiscordWebhookNotifier(plugin);
         this.anomalyDetector = new AnomalyDetector(plugin);
         loadConfig();
         loadFrozenPlayers();
@@ -97,7 +97,7 @@ public class TransactionFirewall implements VaultFirewallAPI {
     }
 
     public DiscordWebhookNotifier getWebhookNotifier() {
-        return webhookNotifier.getDiscordNotifier();
+        return webhookNotifier;
     }
 
     private void loadFrozenPlayers() {

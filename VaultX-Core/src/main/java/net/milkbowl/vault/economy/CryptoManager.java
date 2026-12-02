@@ -24,16 +24,6 @@ public class CryptoManager implements VaultCryptoAPI {
         // Wallets are lazy-loaded per player on demand to avoid loading all offline accounts into RAM at boot
     }
 
-    public void loadAllFromDb() {
-        LocalFailoverManager failover = LocalFailoverManager.getInstance();
-        if (failover != null) {
-            Map<UUID, Map<String, Double>> loaded = failover.loadAllCryptoWallets();
-            for (Map.Entry<UUID, Map<String, Double>> entry : loaded.entrySet()) {
-                cryptoWallets.put(entry.getKey(), new ConcurrentHashMap<>(entry.getValue()));
-            }
-        }
-    }
-
     private UUID resolveUuid(String input) {
         if (input == null) return null;
         if (input.startsWith("vx_") && input.length() >= 11) {

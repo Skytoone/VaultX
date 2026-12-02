@@ -43,9 +43,11 @@ public class ReportSubCommand implements SubCommand {
         }
 
         int daysVal = 7;
-        if (args.length >= 3) {
+        // Support both "/vaultx report <days>" (args[1]) and "/vaultx admin report <days>" (args[2])
+        int daysArgIdx = (args.length >= 2 && "admin".equalsIgnoreCase(args[0])) ? 2 : 1;
+        if (args.length > daysArgIdx) {
             try {
-                daysVal = Integer.parseInt(args[2]);
+                daysVal = Integer.parseInt(args[daysArgIdx]);
                 if (daysVal < 1) daysVal = 7;
             } catch (NumberFormatException e) {
                 sender.sendMessage(parent.getMsg("commands.admin.report-invalid-days", "§cInvalid number of days. Using default: 7 days."));

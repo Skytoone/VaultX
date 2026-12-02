@@ -310,4 +310,12 @@ public final class VaultXHook {
         RegisteredServiceProvider<VaultCashbackLoyaltyAPI> rsp = Bukkit.getServicesManager().getRegistration(VaultCashbackLoyaltyAPI.class);
         return rsp != null ? Optional.ofNullable(rsp.getProvider()) : Optional.empty();
     }
+
+    /**
+     * @return VaultX VaultRollbackAPI service provider if available.
+     */
+    public static Optional<VaultRollbackAPI> getRollbackAPI() {
+        RegisteredServiceProvider<VaultRollbackAPI> rsp = Bukkit.getServicesManager().getRegistration(VaultRollbackAPI.class);
+        return rsp != null ? Optional.ofNullable(rsp.getProvider()) : Optional.empty();
+    }
 }

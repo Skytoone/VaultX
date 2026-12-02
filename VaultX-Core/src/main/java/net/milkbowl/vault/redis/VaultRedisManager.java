@@ -35,15 +35,9 @@ public class VaultRedisManager {
 
     private final net.milkbowl.vault.redis.service.RedisScriptService scriptService = new net.milkbowl.vault.redis.service.RedisScriptService();
 
-    private void updateLeaderboardAndStats(redis.clients.jedis.Jedis jedis, String curr, String member, double score) {
-        scriptService.updateLeaderboardAndStats(jedis, curr, member, score);
-    }
-
-
     private final RedisPayloadEncryptor encryptor;
     private final RedisConnectionFactory connectionFactory;
     private final DistributedLockProvider lockProvider;
-    private final RedisPubSubService pubSubService;
     private final RedisConnectionManager connectionManager;
 
     public VaultRedisManager(Plugin plugin, String host, int port, String password, String serverId, String channel) {
@@ -57,15 +51,14 @@ public class VaultRedisManager {
         this.pool = connectionFactory.getPool();
 
         String encryptionKey = plugin.getConfig().getString("redis.encryption-key", "");
-        this.pubSubService = new RedisPubSubService(plugin, this.pool, channel, encryptionKey);
-        this.encryptor = pubSubService.getEncryptor();
+        this.encryptor = new RedisPayloadEncryptor(encryptionKey);
         this.lockProvider = new DistributedLockProvider(this.pool);
 
         this.connectionManager = new RedisConnectionManager(plugin, pool, channel, encryptor);
         this.redisExecutor = connectionManager.getExecutor();
 
         this.leaderboardService = new RedisLeaderboardService(plugin, pool, redisExecutor);
-        this.syncQueueService = new RedisSyncQueueService(pool, serverId, channel, encryptor, failoverManager, redisExecutor, leaderboardService);
+        this.syncQueueService = new RedisSyncQueueService(pool, serverId, channel, encryptor, failoverManager, redisExecutor, scriptService);
 
         instance = this;
         this.connectionManager.setCallbacks(
@@ -93,10 +86,6 @@ public class VaultRedisManager {
 
     public DistributedLockProvider getLockProvider() {
         return lockProvider;
-    }
-
-    public RedisPubSubService getPubSubService() {
-        return pubSubService;
     }
 
     public RedisPayloadEncryptor getEncryptor() {
@@ -276,14 +265,7 @@ public class VaultRedisManager {
     public boolean acquireLock(String lockKey, String value, int expireTimeMs) {
         if (!isOnline())
             return true; // Standalone failover bypasses lock
-        try (redis.clients.jedis.Jedis jedis = pool.getResource()) {
-            redis.clients.jedis.params.SetParams params = redis.clients.jedis.params.SetParams.setParams().nx()
-                    .px(expireTimeMs);
-            String result = jedis.set("vaultx:lock:" + lockKey, value, params);
-            return "OK".equalsIgnoreCase(result);
-        } catch (Exception e) {
-            return true; // Connection down, bypass lock to allow offline play
-        }
+        return lockProvider.acquireLock(lockKey, value, expireTimeMs, true);
     }
 
     public boolean acquireLockWithRetry(String lockKey, String value, int expireTimeMs, int maxRetries, long retryDelayMs) {
@@ -308,19 +290,7 @@ public class VaultRedisManager {
     public boolean releaseLock(String lockKey, String value) {
         if (!isOnline())
             return true;
-        String luaScript = "if redis.call('get', KEYS[1]) == ARGV[1] then " +
-                "return redis.call('del', KEYS[1]) " +
-                "else " +
-                "return 0 " +
-                "end";
-        try (redis.clients.jedis.Jedis jedis = pool.getResource()) {
-            Object result = jedis.eval(luaScript,
-                    java.util.Collections.singletonList("vaultx:lock:" + lockKey),
-                    java.util.Collections.singletonList(value));
-            return Long.valueOf(1).equals(result);
-        } catch (Exception e) {
-            return true;
-        }
+        return lockProvider.releaseLock(lockKey, value, true);
     }
 
     public void freezePlayerInRedis(final UUID uuid, final String reason) {

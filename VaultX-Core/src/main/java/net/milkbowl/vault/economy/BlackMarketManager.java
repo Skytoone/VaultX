@@ -39,16 +39,6 @@ public class BlackMarketManager implements VaultBlackMarketAPI {
         // Dirty balances are lazy-loaded per player on demand to avoid loading all offline accounts into RAM
     }
 
-    private void loadAllFromDb() {
-        net.milkbowl.vault.redis.LocalFailoverManager fm = net.milkbowl.vault.Vault.getFailoverManager();
-        if (fm != null) {
-            Map<UUID, Double> loaded = fm.loadAllDirtyBalances();
-            if (loaded != null && !loaded.isEmpty()) {
-                dirtyBalances.putAll(loaded);
-            }
-        }
-    }
-
     private void saveDirtyBalance(UUID uuid, double amount) {
         net.milkbowl.vault.redis.LocalFailoverManager fm = net.milkbowl.vault.Vault.getFailoverManager();
         if (fm != null && uuid != null) {

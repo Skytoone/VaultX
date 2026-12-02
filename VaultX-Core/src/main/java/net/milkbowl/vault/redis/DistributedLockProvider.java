@@ -25,23 +25,31 @@ public class DistributedLockProvider {
     }
 
     public boolean acquireLock(String lockKey, String lockValue, long leaseTimeMs) {
-        if (pool == null || pool.isClosed()) return false;
+        return acquireLock(lockKey, lockValue, leaseTimeMs, false);
+    }
+
+    public boolean acquireLock(String lockKey, String lockValue, long leaseTimeMs, boolean failOpen) {
+        if (pool == null || pool.isClosed()) return failOpen;
         try (Jedis jedis = pool.getResource()) {
             SetParams params = SetParams.setParams().nx().px(leaseTimeMs);
             String result = jedis.set("vaultx:lock:" + lockKey, lockValue, params);
             return "OK".equalsIgnoreCase(result);
         } catch (Exception e) {
-            return false;
+            return failOpen;
         }
     }
 
     public boolean releaseLock(String lockKey, String lockValue) {
-        if (pool == null || pool.isClosed()) return false;
+        return releaseLock(lockKey, lockValue, false);
+    }
+
+    public boolean releaseLock(String lockKey, String lockValue, boolean failOpen) {
+        if (pool == null || pool.isClosed()) return failOpen;
         try (Jedis jedis = pool.getResource()) {
             Object result = jedis.eval(UNLOCK_LUA, Collections.singletonList("vaultx:lock:" + lockKey), Collections.singletonList(lockValue));
             return Long.valueOf(1).equals(result);
         } catch (Exception e) {
-            return false;
+            return failOpen;
         }
     }
 }

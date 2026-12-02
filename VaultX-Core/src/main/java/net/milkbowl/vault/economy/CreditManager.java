@@ -26,16 +26,6 @@ public class CreditManager implements VaultCreditAPI {
         return plugin;
     }
 
-    public void loadAllFromDb() {
-        LocalFailoverManager failover = LocalFailoverManager.getInstance();
-        if (failover != null) {
-            Map<UUID, Map<String, VaultCreditAPI.CreditAccount>> loaded = failover.loadAllCreditAccounts();
-            for (Map.Entry<UUID, Map<String, VaultCreditAPI.CreditAccount>> entry : loaded.entrySet()) {
-                creditAccounts.put(entry.getKey(), new ConcurrentHashMap<>(entry.getValue()));
-            }
-        }
-    }
-
     private Map<String, VaultCreditAPI.CreditAccount> getOrLoadPlayerCreditAccounts(UUID uuid) {
         return creditAccounts.computeIfAbsent(uuid, k -> {
             LocalFailoverManager failover = LocalFailoverManager.getInstance();

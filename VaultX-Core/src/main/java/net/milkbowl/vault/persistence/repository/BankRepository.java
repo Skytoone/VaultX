@@ -281,17 +281,7 @@ public class BankRepository {
     }
 
     public Map<String, Double> getAllBankBalances() {
-        String query = "SELECT name, balance FROM local_banks";
-        return dbManager.executeDatabaseQuery(conn -> {
-            Map<String, Double> map = new HashMap<>();
-            try (PreparedStatement pstmt = conn.prepareStatement(query);
-                 ResultSet rs = pstmt.executeQuery()) {
-                while (rs.next()) {
-                    map.put(rs.getString("name").toLowerCase(), rs.getDouble("balance"));
-                }
-            }
-            return map;
-        }, new HashMap<>(), "Failed to get all bank balances");
+        return loadAllBanks();
     }
 
     public double getOutstandingBankShares(String bankName) {

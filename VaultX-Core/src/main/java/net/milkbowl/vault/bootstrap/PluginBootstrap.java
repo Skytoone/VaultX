@@ -138,6 +138,9 @@ public class PluginBootstrap {
             registry.setAuditService(auditService);
             sm.register(net.milkbowl.vault.economy.VaultAuditAPI.class, auditService, plugin, priority);
 
+            var rollbackService = registry.getRollbackService();
+            sm.register(net.milkbowl.vault.economy.VaultRollbackAPI.class, rollbackService, plugin, priority);
+
             sm.register(net.milkbowl.vault.economy.VaultFormatAPI.class, primaryEcon.getCurrencyService(), plugin, priority);
 
             sm.register(net.milkbowl.vault.economy.VaultMailboxAPI.class, primaryEcon.getMailboxService(), plugin, priority);

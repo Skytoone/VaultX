@@ -28,6 +28,7 @@ public class VaultPostgresManager {
     private final String dbUser;
     private final String dbPass;
     private final LocalFailoverManager failoverManager;
+    private final net.milkbowl.vault.redis.service.RedisMessageSyncHandler syncHandler;
     private final ExecutorService executor;
 
     private volatile boolean running = true;
@@ -47,6 +48,7 @@ public class VaultPostgresManager {
         this.dbUser = username;
         this.dbPass = password;
         this.failoverManager = net.milkbowl.vault.Vault.getFailoverManager();
+        this.syncHandler = new net.milkbowl.vault.redis.service.RedisMessageSyncHandler(plugin, serverId, failoverManager);
         this.executor = new java.util.concurrent.ThreadPoolExecutor(
                 1, 1, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
                 new java.util.concurrent.ArrayBlockingQueue<>(4096),
@@ -133,86 +135,8 @@ public class VaultPostgresManager {
     }
 
     private void handleSyncMessage(String message) {
-        String[] parts = message.split(":", 4);
-        if (parts.length >= 3) {
-            String originServer = parts[0];
-            if (originServer.equals(this.serverId)) {
-                return; // Ignore messages published by self
-            }
-
-            if ("BANK_MEMBER_UPDATE".equals(parts[1])) {
-                String[] memberParts = message.split(":");
-                if (memberParts.length >= 5) {
-                    try {
-                        final String bankName = memberParts[2];
-                        final UUID uuid = UUID.fromString(memberParts[3]);
-                        final String role = memberParts[4];
-                        if (failoverManager != null) {
-                            net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
-                                if ("REMOVE".equals(role)) {
-                                    failoverManager.removeBankMember(bankName, uuid);
-                                } else {
-                                    failoverManager.addBankMember(bankName, uuid, role);
-                                }
-                            });
-                        }
-                    } catch (Exception ignored) {}
-                }
-                return;
-            }
-
-            if ("BANK".equals(parts[1]) && parts.length >= 4) {
-                try {
-                    String bankName = parts[2];
-                    double balance = Double.parseDouble(parts[3]);
-                    org.bukkit.plugin.RegisteredServiceProvider<net.milkbowl.vault.economy.Economy> rsp = Bukkit
-                            .getServicesManager().getRegistration(net.milkbowl.vault.economy.Economy.class);
-                    if (rsp != null && rsp.getProvider() instanceof OptimizedEconomy) {
-                        ((OptimizedEconomy) rsp.getProvider()).updateBankCacheFromRedis(bankName, balance);
-                    }
-                } catch (Exception ignored) {}
-                return;
-            }
-
-            if ("FREEZE".equals(parts[1])) {
-                try {
-                    final UUID uuid = UUID.fromString(parts[2]);
-                    final String reason = parts.length > 3 ? parts[3] : "Synchronized from PostgreSQL";
-                    net.milkbowl.vault.util.FoliaScheduler.runSync(plugin, () -> {
-                        if (net.milkbowl.vault.Vault.getFirewall() != null) {
-                            net.milkbowl.vault.Vault.getFirewall().freezePlayerLocal(uuid, reason);
-                        }
-                    });
-                } catch (Exception ignored) {}
-                return;
-            }
-
-            if ("UNFREEZE".equals(parts[1])) {
-                try {
-                    final UUID uuid = UUID.fromString(parts[2]);
-                    net.milkbowl.vault.util.FoliaScheduler.runSync(plugin, () -> {
-                        if (net.milkbowl.vault.Vault.getFirewall() != null) {
-                            net.milkbowl.vault.Vault.getFirewall().unfreezePlayerLocal(uuid);
-                        }
-                    });
-                } catch (Exception ignored) {}
-                return;
-            }
-
-            // Player balance update: serverId:uuid:currency:balance
-            if (parts.length >= 4) {
-                try {
-                    UUID uuid = UUID.fromString(parts[1]);
-                    String currency = parts[2];
-                    double balance = Double.parseDouble(parts[3]);
-
-                    org.bukkit.plugin.RegisteredServiceProvider<net.milkbowl.vault.economy.Economy> rsp = Bukkit
-                            .getServicesManager().getRegistration(net.milkbowl.vault.economy.Economy.class);
-                    if (rsp != null && rsp.getProvider() instanceof OptimizedEconomy) {
-                        ((OptimizedEconomy) rsp.getProvider()).updateCacheFromRedis(uuid, currency, balance);
-                    }
-                } catch (Exception ignored) {}
-            }
+        if (syncHandler != null) {
+            syncHandler.handleSyncMessage(message);
         }
     }
 

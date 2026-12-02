@@ -37,11 +37,18 @@ public class ExchangeService {
             BiFunction<OfflinePlayer, Double, EconomyResponse> defaultWithdrawSupplier,
             Function<String, Double> currencyBalanceSupplier) {
 
-        if (!autoConvert || exchangeRates == null) {
+        if (!autoConvert) {
             return new EconomyResponse(0, currencyBalanceSupplier.apply(currency), EconomyResponse.ResponseType.FAILURE, "Not enough funds");
         }
 
-        double rate = exchangeRates.getDouble(currency, 0.0);
+        double rate = 0.0;
+        net.milkbowl.vault.economy.ExchangeRateManager rateManager = net.milkbowl.vault.Vault.getExchangeRateManager();
+        if (rateManager != null) {
+            rate = rateManager.getRate(currency);
+        }
+        if (rate <= 0 && exchangeRates != null) {
+            rate = exchangeRates.getDouble(currency, 0.0);
+        }
         if (rate <= 0) {
             return new EconomyResponse(0, currencyBalanceSupplier.apply(currency), EconomyResponse.ResponseType.FAILURE, "Not enough funds");
         }

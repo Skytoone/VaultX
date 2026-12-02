@@ -23,7 +23,7 @@ public class RedisSyncQueueService {
     private final RedisPayloadEncryptor encryptor;
     private final LocalFailoverManager failoverManager;
     private final ScheduledExecutorService redisExecutor;
-    private final RedisLeaderboardService leaderboardService;
+    private final RedisScriptService scriptService;
 
     private final Map<String, ScheduledFuture<?>> pendingPublishes = new ConcurrentHashMap<>();
     private final Map<String, Double> pendingBalances = new ConcurrentHashMap<>();
@@ -35,14 +35,14 @@ public class RedisSyncQueueService {
             RedisPayloadEncryptor encryptor,
             LocalFailoverManager failoverManager,
             ScheduledExecutorService redisExecutor,
-            RedisLeaderboardService leaderboardService) {
+            RedisScriptService scriptService) {
         this.pool = pool;
         this.serverId = serverId;
         this.syncChannel = syncChannel;
         this.encryptor = encryptor;
         this.failoverManager = failoverManager;
         this.redisExecutor = redisExecutor;
-        this.leaderboardService = leaderboardService;
+        this.scriptService = scriptService;
     }
 
     public void queueBalancePublish(UUID playerUuid, String currency, double balance, boolean isOnline) {
@@ -65,11 +65,11 @@ public class RedisSyncQueueService {
                 try (Jedis jedis = pool.getResource()) {
                     long timestamp = System.currentTimeMillis();
                     String uuidStr = playerUuid.toString();
-                    String sha1 = leaderboardService.getOrLoadSha1(jedis);
+                    String sha1 = scriptService.getOrLoadSha1(jedis);
                     redis.clients.jedis.Pipeline pipeline = jedis.pipelined();
                     pipeline.hset("vaultx:balances:" + uuidStr, curr, String.valueOf(latestBal));
                     pipeline.hset("vaultx:timestamps:" + uuidStr, curr, String.valueOf(timestamp));
-                    leaderboardService.queueUpdateLeaderboardAndStats(pipeline, sha1, curr, uuidStr, latestBal);
+                    scriptService.queueUpdateLeaderboardAndStats(pipeline, sha1, curr, uuidStr, latestBal);
                     String payload = serverId + ":" + uuidStr + ":" + curr + ":" + latestBal + ":" + timestamp;
                     pipeline.publish(syncChannel, encryptor.encrypt(payload));
                     pipeline.sync();
@@ -98,7 +98,7 @@ public class RedisSyncQueueService {
 
         if (isOnline && pool != null && !pool.isClosed() && !pendingBalances.isEmpty()) {
             try (Jedis jedis = pool.getResource()) {
-                String sha1 = leaderboardService.getOrLoadSha1(jedis);
+                String sha1 = scriptService.getOrLoadSha1(jedis);
                 redis.clients.jedis.Pipeline pipeline = jedis.pipelined();
                 long timestamp = System.currentTimeMillis();
                 for (Map.Entry<String, Double> entry : pendingBalances.entrySet()) {
@@ -111,7 +111,7 @@ public class RedisSyncQueueService {
                             double balance = entry.getValue();
                             pipeline.hset("vaultx:balances:" + uuidStr, curr, String.valueOf(balance));
                             pipeline.hset("vaultx:timestamps:" + uuidStr, curr, String.valueOf(timestamp));
-                            leaderboardService.queueUpdateLeaderboardAndStats(pipeline, sha1, curr, uuidStr, balance);
+                            scriptService.queueUpdateLeaderboardAndStats(pipeline, sha1, curr, uuidStr, balance);
                             String payload = serverId + ":" + uuidStr + ":" + curr + ":" + balance + ":" + timestamp;
                             pipeline.publish(syncChannel, encryptor.encrypt(payload));
                         } catch (Exception ignored) {}
