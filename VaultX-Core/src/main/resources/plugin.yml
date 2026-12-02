@@ -103,3 +103,6 @@ permissions:
   vault.admin.trace:
     description: Allows tracing outgoing money flows and freezing tainted chains
     default: op
+  vault.command.corp:
+    description: Allows creating and managing player corporations
+    default: true

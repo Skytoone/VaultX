@@ -33,6 +33,8 @@ import net.milkbowl.vault.economy.VaultAMMExchangeAPI;
 import net.milkbowl.vault.economy.VaultSmartContractAPI;
 import net.milkbowl.vault.economy.VaultStandingOrderAPI;
 import net.milkbowl.vault.economy.VaultCashbackLoyaltyAPI;
+import net.milkbowl.vault.economy.VaultRollbackAPI;
+import net.milkbowl.vault.economy.VaultCorporationAPI;
 
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.RegisteredServiceProvider;
@@ -316,6 +318,14 @@ public final class VaultXHook {
      */
     public static Optional<VaultRollbackAPI> getRollbackAPI() {
         RegisteredServiceProvider<VaultRollbackAPI> rsp = Bukkit.getServicesManager().getRegistration(VaultRollbackAPI.class);
+        return rsp != null ? Optional.ofNullable(rsp.getProvider()) : Optional.empty();
+    }
+
+    /**
+     * @return VaultX VaultCorporationAPI service provider if available.
+     */
+    public static Optional<VaultCorporationAPI> getCorporationAPI() {
+        RegisteredServiceProvider<VaultCorporationAPI> rsp = Bukkit.getServicesManager().getRegistration(VaultCorporationAPI.class);
         return rsp != null ? Optional.ofNullable(rsp.getProvider()) : Optional.empty();
     }
 }

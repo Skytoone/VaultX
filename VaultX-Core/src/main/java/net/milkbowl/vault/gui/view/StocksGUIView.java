@@ -77,7 +77,7 @@ public class StocksGUIView {
 
     public void openStocks(Player player) {
         String title = getGuiTitle("stocks", "§d§lStock & Bank Market");
-        Inventory inv = Bukkit.createInventory(new GUIStocksHolder(), 36, title);
+        Inventory inv = Bukkit.createInventory(new GUIStocksHolder(), getGuiSize("stocks", 36), title);
         LocalFailoverManager fm = Vault.getFailoverManager();
         if (fm == null)
             return;
@@ -117,10 +117,10 @@ public class StocksGUIView {
 
             FoliaScheduler.runEntitySync(plugin, player, () -> {
                 if (!player.isOnline()) return;
-                inv.setItem(10, loadCommodityItem("gold", GOLD_INGOT, "§e§lGold", goldPrice, goldShares, econ));
-                inv.setItem(12, loadCommodityItem("iron", IRON_INGOT, "§f§lIron", ironPrice, ironShares, econ));
-                inv.setItem(14, loadCommodityItem("emerald", EMERALD, "§a§lEmerald", emeraldPrice, emeraldShares, econ));
-                inv.setItem(16, loadCommodityItem("diamond", DIAMOND, "§b§lDiamond", diamondPrice, diamondShares, econ));
+                inv.setItem(getSlot("stocks.items.gold", 10), loadCommodityItem("gold", GOLD_INGOT, "§e§lGold", goldPrice, goldShares, econ));
+                inv.setItem(getSlot("stocks.items.iron", 12), loadCommodityItem("iron", IRON_INGOT, "§f§lIron", ironPrice, ironShares, econ));
+                inv.setItem(getSlot("stocks.items.emerald", 14), loadCommodityItem("emerald", EMERALD, "§a§lEmerald", emeraldPrice, emeraldShares, econ));
+                inv.setItem(getSlot("stocks.items.diamond", 16), loadCommodityItem("diamond", DIAMOND, "§b§lDiamond", diamondPrice, diamondShares, econ));
 
                 int slot = 28;
                 for (String bank : playerBanks) {
@@ -154,13 +154,18 @@ public class StocksGUIView {
         double amount = event.isShiftClick() ? 10.0 : 1.0;
         boolean buy = event.isLeftClick();
 
-        if (slot == 10 || slot == 12 || slot == 14 || slot == 16) {
+        int goldSlot = getSlot("stocks.items.gold", 10);
+        int ironSlot = getSlot("stocks.items.iron", 12);
+        int emeraldSlot = getSlot("stocks.items.emerald", 14);
+        int diamondSlot = getSlot("stocks.items.diamond", 16);
+
+        if (slot == goldSlot || slot == ironSlot || slot == emeraldSlot || slot == diamondSlot) {
             String commodity = "gold";
-            if (slot == 12)
+            if (slot == ironSlot)
                 commodity = "iron";
-            else if (slot == 14)
+            else if (slot == emeraldSlot)
                 commodity = "emerald";
-            else if (slot == 16)
+            else if (slot == diamondSlot)
                 commodity = "diamond";
 
             final String finalComm = commodity;

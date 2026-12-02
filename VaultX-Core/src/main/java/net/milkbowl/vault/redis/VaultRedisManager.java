@@ -150,6 +150,36 @@ public class VaultRedisManager {
         syncQueueService.queueBalancePublish(playerUuid, currency, newBalance, isOnline());
     }
 
+    public void publishTaxUpdate(String taxKey, double percent) {
+        if (!isOnline() || taxKey == null) return;
+        String payload = serverId + ":TAX_UPDATE:" + taxKey + ":" + percent;
+        redisExecutor.submit(() -> {
+            try (redis.clients.jedis.Jedis jedis = pool.getResource()) {
+                publishPayload(jedis, payload);
+            } catch (Exception ignored) {}
+        });
+    }
+
+    public void publishExchangeRateUpdate(String currency, double rate) {
+        if (!isOnline() || currency == null) return;
+        String payload = serverId + ":FOREX_RATE:" + currency.toLowerCase() + ":" + rate;
+        redisExecutor.submit(() -> {
+            try (redis.clients.jedis.Jedis jedis = pool.getResource()) {
+                publishPayload(jedis, payload);
+            } catch (Exception ignored) {}
+        });
+    }
+
+    public void publishStockPriceUpdate(String commodity, double price) {
+        if (!isOnline() || commodity == null) return;
+        String payload = serverId + ":STOCK_PRICE:" + commodity.toLowerCase() + ":" + price;
+        redisExecutor.submit(() -> {
+            try (redis.clients.jedis.Jedis jedis = pool.getResource()) {
+                publishPayload(jedis, payload);
+            } catch (Exception ignored) {}
+        });
+    }
+
     public void publishBankMemberUpdate(final String bankName, final UUID uuid, final String role) {
         if (!isOnline())
             return;

@@ -51,10 +51,48 @@ public class RedisMessageSyncHandler {
             case "UNFREEZE":
                 processUnfreeze(parts);
                 break;
+            case "TAX_UPDATE":
+                processTaxUpdate(parts);
+                break;
+            case "FOREX_RATE":
+                processForexRate(parts);
+                break;
+            case "STOCK_PRICE":
+                processStockPrice(parts);
+                break;
             default:
                 processPlayerBalanceSync(parts);
                 break;
         }
+    }
+
+    private void processTaxUpdate(String[] parts) {
+        try {
+            String taxKey = parts[2];
+            double percent = Double.parseDouble(parts[3]);
+            net.milkbowl.vault.Vault.updateDynamicTaxCacheFromSync(taxKey, percent);
+        } catch (Exception ignored) {}
+    }
+
+    private void processForexRate(String[] parts) {
+        try {
+            String currency = parts[2];
+            double rate = Double.parseDouble(parts[3]);
+            var erm = net.milkbowl.vault.Vault.getExchangeRateManager();
+            if (erm != null) {
+                erm.updateRateFromNetwork(currency, rate);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void processStockPrice(String[] parts) {
+        try {
+            String commodity = parts[2];
+            double price = Double.parseDouble(parts[3]);
+            if (failoverManager != null) {
+                failoverManager.updateCommodityPrice(commodity, price);
+            }
+        } catch (Exception ignored) {}
     }
 
     private void processBankDelete(String[] parts) {

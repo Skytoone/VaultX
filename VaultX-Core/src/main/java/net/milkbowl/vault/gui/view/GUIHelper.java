@@ -56,7 +56,28 @@ public class GUIHelper {
         return rsp != null ? rsp.getProvider() : null;
     }
 
+    private static final java.lang.reflect.Method SET_CUSTOM_MODEL_DATA;
+    static {
+        java.lang.reflect.Method m = null;
+        try {
+            m = ItemMeta.class.getMethod("setCustomModelData", Integer.class);
+        } catch (Throwable ignored) {}
+        SET_CUSTOM_MODEL_DATA = m;
+    }
+
+    public static void applyCustomModelData(ItemMeta meta, int customModelData) {
+        if (meta != null && customModelData > 0 && SET_CUSTOM_MODEL_DATA != null) {
+            try {
+                SET_CUSTOM_MODEL_DATA.invoke(meta, customModelData);
+            } catch (Throwable ignored) {}
+        }
+    }
+
     public static ItemStack createGuiItem(Material mat, int amount, short data, String name, String... lore) {
+        return createGuiItem(mat, amount, data, 0, name, lore);
+    }
+
+    public static ItemStack createGuiItem(Material mat, int amount, short data, int customModelData, String name, String... lore) {
         ItemStack item = new ItemStack(mat, amount, data);
         ItemMeta meta = item.getItemMeta();
         if (meta != null) {
@@ -64,6 +85,7 @@ public class GUIHelper {
             if (lore != null && lore.length > 0) {
                 meta.setLore(Arrays.asList(lore));
             }
+            applyCustomModelData(meta, customModelData);
             item.setItemMeta(meta);
         }
         return item;
@@ -80,6 +102,17 @@ public class GUIHelper {
         return net.milkbowl.vault.util.TextFormatter.format(defaultTitle);
     }
 
+    public static int getGuiSize(String configPath, int defaultSize) {
+        YamlConfiguration guiCfg = Vault.getGuiConfig();
+        if (guiCfg != null && guiCfg.contains(configPath + ".size")) {
+            int size = guiCfg.getInt(configPath + ".size", defaultSize);
+            if (size >= 9 && size <= 54 && size % 9 == 0) {
+                return size;
+            }
+        }
+        return defaultSize;
+    }
+
     public static int getSlot(String configPath, int defaultSlot) {
         YamlConfiguration guiCfg = Vault.getGuiConfig();
         if (guiCfg != null && guiCfg.contains(configPath + ".slot")) {
@@ -92,6 +125,7 @@ public class GUIHelper {
         YamlConfiguration guiCfg = Vault.getGuiConfig();
         Material mat = defaultMat;
         short data = (short) defaultData;
+        int customModelData = 0;
         String name = defaultName;
         String[] lore = defaultLore != null ? defaultLore : new String[0];
 
@@ -103,6 +137,7 @@ public class GUIHelper {
                 } catch (Exception ignored) {}
             }
             data = (short) guiCfg.getInt(configPath + ".data", defaultData);
+            customModelData = guiCfg.getInt(configPath + ".custom-model-data", 0);
             String nameFromConfig = guiCfg.getString(configPath + ".name");
             if (nameFromConfig != null) {
                 name = net.milkbowl.vault.util.TextFormatter.format(nameFromConfig);
@@ -125,7 +160,27 @@ public class GUIHelper {
             }
         }
 
-        return createGuiItem(mat, 1, data, name, lore);
+        return createGuiItem(mat, 1, data, customModelData, name, lore);
+    }
+
+    public static int getPrevPageSlot() {
+        return getSlot("prev-item", 29);
+    }
+
+    public static int getNextPageSlot() {
+        return getSlot("next-item", 33);
+    }
+
+    public static ItemStack getPrevPageItem(int prevPage) {
+        Map<String, String> reps = Collections.singletonMap("%page%", String.valueOf(prevPage));
+        String defName = Vault.getMessage("gui.prev-page", "§e« Previous Page (%page%)").replace("%page%", String.valueOf(prevPage));
+        return loadItem("prev-item", ARROW, 0, defName, new String[0], reps);
+    }
+
+    public static ItemStack getNextPageItem(int nextPage) {
+        Map<String, String> reps = Collections.singletonMap("%page%", String.valueOf(nextPage));
+        String defName = Vault.getMessage("gui.next-page", "§eNext Page (%page%) »").replace("%page%", String.valueOf(nextPage));
+        return loadItem("next-item", ARROW, 0, defName, new String[0], reps);
     }
 
     private static ItemStack cachedFiller;

@@ -209,6 +209,10 @@ public class Vault extends JavaPlugin {
         return serviceRegistry.getRollbackService();
     }
 
+    public static net.milkbowl.vault.economy.VaultCorporationAPI getCorporationAPI() {
+        return serviceRegistry.getCorporationManager();
+    }
+
     public static net.milkbowl.vault.economy.CryptoManager getCryptoManager() {
         return serviceRegistry.getCryptoManager();
     }
@@ -729,11 +733,25 @@ public class Vault extends JavaPlugin {
         }
     }
 
+    public static void updateDynamicTaxCacheFromSync(String taxKey, double percent) {
+        if (taxKey != null) {
+            dynamicTaxCache.put(taxKey, percent);
+        }
+    }
+
     public static void setDynamicTaxPercent(String taxKey, double percent) {
         if (taxKey == null) return;
         dynamicTaxCache.put(taxKey, percent);
         if (serviceRegistry.getFailoverManager() != null) {
             serviceRegistry.getFailoverManager().saveSetting("tax_" + taxKey, String.valueOf(percent));
+        }
+        var redis = net.milkbowl.vault.redis.VaultRedisManager.getInstance();
+        if (redis != null) {
+            redis.publishTaxUpdate(taxKey, percent);
+        }
+        var postgres = net.milkbowl.vault.redis.VaultPostgresManager.getInstance();
+        if (postgres != null) {
+            postgres.publishTaxUpdate(taxKey, percent);
         }
     }
 }

@@ -57,6 +57,7 @@ public class ServiceRegistry {
     private net.milkbowl.vault.economy.AuctionManager auctionManager;
     private net.milkbowl.vault.economy.StakingManager stakingManager;
     private net.milkbowl.vault.economy.CreditManager creditManager;
+    private net.milkbowl.vault.economy.CorporationManager corporationManager;
     private net.milkbowl.vault.economy.service.AdvancedBankingService advancedBankingService;
     private java.util.concurrent.ExecutorService sharedAsyncExecutor;
 
@@ -289,6 +290,14 @@ public class ServiceRegistry {
         this.creditManager = creditManager;
     }
 
+    public net.milkbowl.vault.economy.CorporationManager getCorporationManager() {
+        return corporationManager;
+    }
+
+    public void setCorporationManager(net.milkbowl.vault.economy.CorporationManager corporationManager) {
+        this.corporationManager = corporationManager;
+    }
+
     public net.milkbowl.vault.economy.service.AdvancedBankingService getAdvancedBankingService() {
         return advancedBankingService;
     }
@@ -325,6 +334,9 @@ public class ServiceRegistry {
         }
         if (creditManager != null) {
             try { creditManager.saveAllAndClear(); } catch (Exception e) { plugin.getLogger().warning("[Vault] Exception saving credit accounts: " + e.getMessage()); }
+        }
+        if (corporationManager != null) {
+            try { corporationManager.close(); } catch (Exception e) { plugin.getLogger().warning("[Vault] Exception closing corporation manager: " + e.getMessage()); }
         }
         if (advancedBankingService != null) {
             try { advancedBankingService.shutdown(); } catch (Exception e) { plugin.getLogger().warning("[Vault] Exception shutting down enterprise banking: " + e.getMessage()); }
@@ -401,6 +413,7 @@ public class ServiceRegistry {
         auctionManager = null;
         stakingManager = null;
         creditManager = null;
+        corporationManager = null;
         advancedBankingService = null;
         sharedAsyncExecutor = null;
     }

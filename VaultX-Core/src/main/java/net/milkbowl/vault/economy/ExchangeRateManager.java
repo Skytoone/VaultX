@@ -78,6 +78,14 @@ public class ExchangeRateManager implements CurrencyExchangeAPI {
     private void saveRate(String currency, double rate) {
         rates.put(currency.toLowerCase(), rate);
         repository.saveRate(currency, rate);
+        var redis = net.milkbowl.vault.redis.VaultRedisManager.getInstance();
+        if (redis != null) {
+            redis.publishExchangeRateUpdate(currency, rate);
+        }
+        var postgres = net.milkbowl.vault.redis.VaultPostgresManager.getInstance();
+        if (postgres != null) {
+            postgres.publishExchangeRateUpdate(currency, rate);
+        }
     }
 
     public void updateRateFromNetwork(String currency, double rate) {

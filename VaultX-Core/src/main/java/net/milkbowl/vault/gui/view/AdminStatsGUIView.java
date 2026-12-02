@@ -32,7 +32,7 @@ public class AdminStatsGUIView {
 
     public void openAdminStats(Player player) {
         String title = getGuiTitle("admin_stats", "§b§lMacroeconomic Stats");
-        Inventory inv = Bukkit.createInventory(new GUIAdminStatsHolder(), 36, title);
+        Inventory inv = Bukkit.createInventory(new GUIAdminStatsHolder(), getGuiSize("admin_stats", 36), title);
 
         FoliaScheduler.runAsync(plugin, () -> {
             LocalFailoverManager fm = Vault.getFailoverManager();

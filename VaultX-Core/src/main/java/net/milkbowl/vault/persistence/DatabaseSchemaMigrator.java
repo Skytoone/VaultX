@@ -297,6 +297,23 @@ public class DatabaseSchemaMigrator {
                         "amount " + doubleType + " NOT NULL, " +
                         "source VARCHAR(32) NOT NULL)");
 
+                stmt.execute("CREATE TABLE IF NOT EXISTS player_corporations (" +
+                        "corp_id VARCHAR(64) PRIMARY KEY, " +
+                        "name VARCHAR(64) NOT NULL, " +
+                        "ceo_uuid VARCHAR(36) NOT NULL, " +
+                        "treasury_balance " + doubleType + " NOT NULL, " +
+                        "currency VARCHAR(32) NOT NULL, " +
+                        "tax_rate_percent " + doubleType + " NOT NULL, " +
+                        "created_at " + bigintType + " NOT NULL)");
+
+                stmt.execute("CREATE TABLE IF NOT EXISTS corporation_members (" +
+                        "corp_id VARCHAR(64) NOT NULL, " +
+                        "player_uuid VARCHAR(36) NOT NULL, " +
+                        "role VARCHAR(16) NOT NULL, " +
+                        "salary " + doubleType + " NOT NULL, " +
+                        "joined_at " + bigintType + " NOT NULL, " +
+                        "PRIMARY KEY (corp_id, player_uuid))");
+
                 try {
                     stmt.execute("ALTER TABLE active_checks ADD COLUMN created_at " + bigintType + " NOT NULL DEFAULT 0");
                 } catch (SQLException ignored) {}
@@ -310,6 +327,7 @@ public class DatabaseSchemaMigrator {
                 } catch (SQLException ignored) {}
 
                 if (isMySQL) {
+                    createIndexMySQL(conn, plugin, "corporation_members", "idx_corporation_members_player", "player_uuid");
                     createIndexMySQL(conn, plugin, "player_transfers", "idx_player_transfers_sender_ts", "sender_uuid, timestamp");
                     createIndexMySQL(conn, plugin, "player_transfers", "idx_player_transfers_receiver_ts", "receiver_uuid, timestamp");
                     createIndexMySQL(conn, plugin, "custom_currency_balances", "idx_custom_currency_balances_curr_bal", "currency, balance DESC");
@@ -418,6 +436,11 @@ public class DatabaseSchemaMigrator {
                         stmt.execute("CREATE INDEX IF NOT EXISTS idx_player_transfers_receiver_ts ON player_transfers (receiver_uuid, timestamp)");
                     } catch (SQLException e) {
                         plugin.getLogger().warning("[Vault Failover] Could not create receiver index on player_transfers: " + e.getMessage());
+                    }
+                    try {
+                        stmt.execute("CREATE INDEX IF NOT EXISTS idx_corporation_members_player ON corporation_members (player_uuid)");
+                    } catch (SQLException e) {
+                        plugin.getLogger().warning("[Vault Failover] Could not create player index on corporation_members: " + e.getMessage());
                     }
                 }
             }

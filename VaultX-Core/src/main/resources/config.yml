@@ -23,6 +23,7 @@ modules:
   auctions: true
   staking: true
   credit: true
+  corporations: true
   enterprise: true
   gui: true
   towny-hooks: true
@@ -605,9 +606,15 @@ auctions:
   default-duration-minutes: 60
   max-duration-minutes: 1440
 
+# Player Corporations Configuration (/vx corp)
+corporations:
+  creation-cost: 10000.0
+  default-tax-percent: 5.0
+  max-members: 25
+  payroll-interval-minutes: 60
+
 settings:
   # Language file to load from plugins/Vault/lang/ ("en" or "fr")
   language: "en"
   # Enable automatic update checking at startup
   check-updates: true
-

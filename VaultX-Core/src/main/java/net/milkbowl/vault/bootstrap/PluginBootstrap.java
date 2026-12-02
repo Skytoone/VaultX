@@ -141,6 +141,15 @@ public class PluginBootstrap {
             var rollbackService = registry.getRollbackService();
             sm.register(net.milkbowl.vault.economy.VaultRollbackAPI.class, rollbackService, plugin, priority);
 
+            var vault2Adapter = new net.milkbowl.vault.economy.VaultUnlockedEconomyAdapter(primaryEcon);
+            sm.register(net.milkbowl.vault2.economy.Economy.class, vault2Adapter, plugin, priority);
+
+            if (net.milkbowl.vault.Vault.isModuleEnabled("corporations")) {
+                var corpManager = new net.milkbowl.vault.economy.CorporationManager(plugin, primaryEcon.getAsyncExecutor());
+                registry.setCorporationManager(corpManager);
+                sm.register(net.milkbowl.vault.economy.VaultCorporationAPI.class, corpManager, plugin, priority);
+            }
+
             sm.register(net.milkbowl.vault.economy.VaultFormatAPI.class, primaryEcon.getCurrencyService(), plugin, priority);
 
             sm.register(net.milkbowl.vault.economy.VaultMailboxAPI.class, primaryEcon.getMailboxService(), plugin, priority);

@@ -61,7 +61,7 @@ public class MailboxGUIView {
                 if (!player.isOnline()) return;
                 String baseTitle = getGuiTitle("mailbox", "§dEconomic Mailbox");
                 String title = totalPages > 1 ? (baseTitle + " §7(" + safePage + "/" + totalPages + ")") : baseTitle;
-                Inventory inv = Bukkit.createInventory(new GUIMailboxHolder(), 36, title);
+                Inventory inv = Bukkit.createInventory(new GUIMailboxHolder(), getGuiSize("mailbox", 36), title);
 
                 int slot = 10;
                 for (MailRecord mail : pageSlice) {
@@ -91,14 +91,10 @@ public class MailboxGUIView {
                 }
 
                 if (safePage > 1) {
-                    inv.setItem(PREV_SLOT, createGuiItem(ARROW, 1, (short) 0,
-                            Vault.getMessage("gui.previous-page", "&e◀ Previous Page"),
-                            "§7Page " + (safePage - 1) + "/" + totalPages));
+                    inv.setItem(getPrevPageSlot(), getPrevPageItem(safePage - 1));
                 }
                 if (safePage < totalPages) {
-                    inv.setItem(NEXT_SLOT, createGuiItem(ARROW, 1, (short) 0,
-                            Vault.getMessage("gui.next-page", "&eNext Page ▶"),
-                            "§7Page " + (safePage + 1) + "/" + totalPages));
+                    inv.setItem(getNextPageSlot(), getNextPageItem(safePage + 1));
                 }
 
                 inv.setItem(getSlot("back-item", 31), loadItem("back-item", BARRIER, 0,
@@ -122,11 +118,11 @@ public class MailboxGUIView {
         }
 
         int currentPage = playerPages.getOrDefault(player.getUniqueId(), 1);
-        if (slot == PREV_SLOT && currentPage > 1) {
+        if (slot == getPrevPageSlot() && currentPage > 1) {
             openMailbox(player, currentPage - 1);
             return;
         }
-        if (slot == NEXT_SLOT) {
+        if (slot == getNextPageSlot()) {
             openMailbox(player, currentPage + 1);
             return;
         }

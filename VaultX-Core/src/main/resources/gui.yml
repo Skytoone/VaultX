@@ -3,17 +3,32 @@
 # =======================================================
 
 # Global GUI Settings
+# Note: Every item supports an optional 'custom-model-data: <int>' for Resource Packs / ItemsAdder / Oraxen.
 filler-item:
   material: "STAINED_GLASS_PANE"
   data: 15
+  custom-model-data: 0
   name: "§7"
 
 back-item:
   material: "BARRIER"
+  custom-model-data: 0
   name: "§cBack"
   slot: 31
   lore:
     - "§7Return to dashboard"
+
+prev-item:
+  material: "ARROW"
+  custom-model-data: 0
+  name: "§e« Previous Page (%page%)"
+  slot: 29
+
+next-item:
+  material: "ARROW"
+  custom-model-data: 0
+  name: "§eNext Page (%page%) »"
+  slot: 33
 
 # Global Currency Displays
 # Add your custom currencies here to display them in the /vx dashboard and exchange GUI.
@@ -166,19 +181,24 @@ blackmarket:
 # Stocks & Commodities Menu Settings
 stocks:
   title: "§d§lStock Market & Banks"
+  size: 36
   items:
     gold:
       material: "GOLD_INGOT"
       name: "§e§lGold"
+      slot: 10
     iron:
       material: "IRON_INGOT"
       name: "§f§lIron"
+      slot: 12
     emerald:
       material: "EMERALD"
       name: "§a§lEmerald"
+      slot: 14
     diamond:
       material: "DIAMOND"
       name: "§b§lDiamond"
+      slot: 16
     bank-shares:
       material: "CHEST"
       name: "§d§lShares: %bank%"
@@ -194,6 +214,7 @@ stocks:
 # Loans Menu Settings
 loans:
   title: "§c§lYour Loans & Credits"
+  size: 36
   items:
     loan-entry:
       material: "PAPER"
@@ -209,6 +230,7 @@ loans:
     salary-garnishment:
       material: "BARRIER"
       name: "§c§lSalary Garnishment"
+      slot: 32
       lore:
         - "§fDebt to Treasury: §c%debt%"
         - "§7"
@@ -218,6 +240,7 @@ loans:
 # Transaction History Menu Settings
 history:
   title: "§8Transaction History"
+  size: 36
   items:
     history-entry:
       deposit-material: "EMERALD"
@@ -252,6 +275,7 @@ exchange:
 # Escrow Menu Settings
 escrow:
   title: "§8Escrow Management"
+  size: 36
   items:
     escrow-entry:
       sender-material: "RED_WOOL"
@@ -275,6 +299,7 @@ escrow:
 # Mailbox Menu Settings
 mailbox:
   title: "§dEconomic Mailbox"
+  size: 36
   items:
     mail-entry:
       material: "CHEST"
@@ -288,6 +313,7 @@ mailbox:
     claim-all:
       material: "GOLD_NUGGET"
       name: "§a§lCLAIM ALL"
+      slot: 32
       lore:
         - "§7Click to empty and claim"
         - "§7all funds from your mailbox."
@@ -295,6 +321,7 @@ mailbox:
 # Admin Macroeconomic Stats Menu Settings
 admin_stats:
   title: "§b§lMacroeconomic Stats"
+  size: 36
   items:
     central-bank:
       material: "GOLD_BLOCK"

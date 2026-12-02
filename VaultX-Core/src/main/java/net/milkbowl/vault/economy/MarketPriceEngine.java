@@ -66,6 +66,7 @@ public class MarketPriceEngine {
             double changePercent = (random.nextDouble() - 0.5) * (maxFluctuation * 2.0); // random walk
             double newPrice = Math.max(MIN_PRICES.get(commodity), current * (1.0 + changePercent));
             failoverManager.updateCommodityPrice(commodity, newPrice);
+            broadcastStockPrice(commodity, newPrice);
             final double oldPrice = current;
             final double targetNewPrice = newPrice;
             net.milkbowl.vault.util.FoliaScheduler.runSync(plugin, () -> {
@@ -77,6 +78,17 @@ public class MarketPriceEngine {
         double eventChance = plugin.getConfig().getDouble("stocks.event-chance-percent", 15.0) / 100.0;
         if (random.nextDouble() < eventChance) {
             triggerMarketEvent();
+        }
+    }
+
+    private static void broadcastStockPrice(String commodity, double newPrice) {
+        var redis = net.milkbowl.vault.redis.VaultRedisManager.getInstance();
+        if (redis != null) {
+            redis.publishStockPriceUpdate(commodity, newPrice);
+        }
+        var postgres = net.milkbowl.vault.redis.VaultPostgresManager.getInstance();
+        if (postgres != null) {
+            postgres.publishStockPriceUpdate(commodity, newPrice);
         }
     }
 
@@ -93,6 +105,7 @@ public class MarketPriceEngine {
                 : (1.0 - (0.08 + random.nextDouble() * 0.07));
         double newPrice = Math.max(MIN_PRICES.get(commodity), current * factor);
         failoverManager.updateCommodityPrice(commodity, newPrice);
+        broadcastStockPrice(commodity, newPrice);
         net.milkbowl.vault.util.FoliaScheduler.runSync(plugin, () -> {
             Bukkit.getPluginManager().callEvent(new VaultStockPriceChangeEvent(commodity, current, newPrice));
         });

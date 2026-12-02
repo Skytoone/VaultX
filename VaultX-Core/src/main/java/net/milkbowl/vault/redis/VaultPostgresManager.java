@@ -191,6 +191,24 @@ public class VaultPostgresManager {
         publishSyncMessage(payload);
     }
 
+    public void publishTaxUpdate(String taxKey, double percent) {
+        if (taxKey != null) {
+            publishSyncMessage(serverId + ":TAX_UPDATE:" + taxKey + ":" + percent);
+        }
+    }
+
+    public void publishExchangeRateUpdate(String currency, double rate) {
+        if (currency != null) {
+            publishSyncMessage(serverId + ":FOREX_RATE:" + currency.toLowerCase() + ":" + rate);
+        }
+    }
+
+    public void publishStockPriceUpdate(String commodity, double price) {
+        if (commodity != null) {
+            publishSyncMessage(serverId + ":STOCK_PRICE:" + commodity.toLowerCase() + ":" + price);
+        }
+    }
+
     private void closeListenerConnection() {
         Connection conn = listenerConnection;
         listenerConnection = null;

@@ -50,7 +50,7 @@ public class HistoryGUIView {
 
         String baseTitle = getGuiTitle("history", "§8Transaction History");
         String title = safePage > 1 ? (baseTitle + " §7(p." + safePage + ")") : baseTitle;
-        Inventory inv = Bukkit.createInventory(new GUIHistoryHolder(), 36, title);
+        Inventory inv = Bukkit.createInventory(new GUIHistoryHolder(), getGuiSize("history", 36), title);
 
         FoliaScheduler.runAsync(plugin, () -> {
             var fm = Vault.getFailoverManager();
@@ -112,14 +112,10 @@ public class HistoryGUIView {
                 }
 
                 if (safePage > 1) {
-                    inv.setItem(PREV_SLOT, createGuiItem(ARROW, 1, (short) 0,
-                            Vault.getMessage("gui.previous-page", "&e◀ Previous Page"),
-                            "§7Page " + (safePage - 1)));
+                    inv.setItem(getPrevPageSlot(), getPrevPageItem(safePage - 1));
                 }
                 if (hasNext) {
-                    inv.setItem(NEXT_SLOT, createGuiItem(ARROW, 1, (short) 0,
-                            Vault.getMessage("gui.next-page", "&eNext Page ▶"),
-                            "§7Page " + (safePage + 1)));
+                    inv.setItem(getNextPageSlot(), getNextPageItem(safePage + 1));
                 }
 
                 inv.setItem(getSlot("back-item", 31), loadItem("back-item", BARRIER, 0,
@@ -138,9 +134,9 @@ public class HistoryGUIView {
             return;
         }
         int currentPage = playerPages.getOrDefault(player.getUniqueId(), 1);
-        if (slot == PREV_SLOT && currentPage > 1) {
+        if (slot == getPrevPageSlot() && currentPage > 1) {
             openHistory(player, currentPage - 1);
-        } else if (slot == NEXT_SLOT) {
+        } else if (slot == getNextPageSlot()) {
             openHistory(player, currentPage + 1);
         }
     }
