@@ -118,8 +118,8 @@ public class VaultXCommand implements CommandExecutor, TabCompleter {
             registerSubCommand(new net.milkbowl.vault.command.subcommands.MenuSubCommand(this));
     }
 
-    private final ThreadLocal<String> currentLabel = ThreadLocal.withInitial(() -> "vaultx");
-    private final ThreadLocal<String> currentOriginalName = ThreadLocal.withInitial(() -> "vaultx");
+    private final ThreadLocal<String> currentLabel = new ThreadLocal<>();
+    private final ThreadLocal<String> currentOriginalName = new ThreadLocal<>();
 
     public Plugin getPlugin() {
         return plugin;

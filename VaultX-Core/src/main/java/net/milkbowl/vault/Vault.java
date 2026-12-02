@@ -253,6 +253,7 @@ public class Vault extends JavaPlugin {
     public void onDisable() {
         org.bukkit.event.HandlerList.unregisterAll(this);
         serviceRegistry.shutdownAll(this);
+        dynamicTaxCache.clear();
         messages = null;
         fallbackMessages = null;
         gui = null;
@@ -652,11 +653,17 @@ public class Vault extends JavaPlugin {
         for (String code : new String[]{"en", "fr"}) {
             String resPath = "lang/messages_" + code + ".yml";
             File langFile = new File(getDataFolder(), resPath);
-            if (!langFile.exists() && getResource(resPath) != null) {
-                saveResource(resPath, false);
-            } else if (langFile.exists() && getResource(resPath) != null) {
-                try {
-                    net.milkbowl.vault.util.ConfigUpdater.updateConfig(langFile, getResource(resPath));
+            if (!langFile.exists()) {
+                try (java.io.InputStream check = getResource(resPath)) {
+                    if (check != null) {
+                        saveResource(resPath, false);
+                    }
+                } catch (Exception ignored) {}
+            } else {
+                try (java.io.InputStream is = getResource(resPath)) {
+                    if (is != null) {
+                        net.milkbowl.vault.util.ConfigUpdater.updateConfig(langFile, is);
+                    }
                 } catch (Exception e) {
                     getLogger().warning("Could not auto-update " + resPath + ": " + e.getMessage());
                 }

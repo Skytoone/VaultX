@@ -26,7 +26,15 @@ public class CreditManager implements VaultCreditAPI {
         return plugin;
     }
 
+    private static final int MAX_CREDIT_CACHE_SIZE = 5000;
+
     private Map<String, VaultCreditAPI.CreditAccount> getOrLoadPlayerCreditAccounts(UUID uuid) {
+        if (creditAccounts.size() >= MAX_CREDIT_CACHE_SIZE && !creditAccounts.containsKey(uuid)) {
+            creditAccounts.keySet().removeIf(id -> org.bukkit.Bukkit.getPlayer(id) == null);
+            if (creditAccounts.size() >= MAX_CREDIT_CACHE_SIZE) {
+                saveAllAndClear();
+            }
+        }
         return creditAccounts.computeIfAbsent(uuid, k -> {
             LocalFailoverManager failover = LocalFailoverManager.getInstance();
             Map<String, VaultCreditAPI.CreditAccount> loaded = failover != null ? failover.loadCreditAccountsForPlayer(k) : null;

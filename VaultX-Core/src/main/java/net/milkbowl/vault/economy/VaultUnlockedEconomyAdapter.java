@@ -189,6 +189,9 @@ public class VaultUnlockedEconomyAdapter implements net.milkbowl.vault2.economy.
 
     @Override
     public boolean deleteAccount(String pluginName, UUID accountID) {
+        if (accountID != null) {
+            sharedAccountPermissions.remove(accountID);
+        }
         return vaultX.deleteBank(accountID.toString()).transactionSuccess();
     }
 
@@ -353,10 +356,10 @@ public class VaultUnlockedEconomyAdapter implements net.milkbowl.vault2.economy.
         if (fm != null) {
             fm.removeBankMember(accountID.toString(), uuid);
         }
-        Map<UUID, Set<AccountPermission>> acct = sharedAccountPermissions.get(accountID);
-        if (acct != null) {
+        sharedAccountPermissions.computeIfPresent(accountID, (id, acct) -> {
             acct.remove(uuid);
-        }
+            return acct.isEmpty() ? null : acct;
+        });
         return true;
     }
 

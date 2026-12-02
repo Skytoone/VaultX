@@ -34,10 +34,9 @@ public class CryptoManager implements VaultCryptoAPI {
             LocalFailoverManager failover = LocalFailoverManager.getInstance();
             if (failover != null) {
                 Map<UUID, Map<String, Double>> loaded = failover.loadAllCryptoWallets();
-                for (Map.Entry<UUID, Map<String, Double>> entry : loaded.entrySet()) {
-                    cryptoWallets.putIfAbsent(entry.getKey(), new ConcurrentHashMap<>(entry.getValue()));
-                    if (entry.getKey().toString().startsWith(prefix)) {
-                        return entry.getKey();
+                for (UUID loadedUuid : loaded.keySet()) {
+                    if (loadedUuid.toString().startsWith(prefix)) {
+                        return loadedUuid;
                     }
                 }
             }
@@ -55,7 +54,15 @@ public class CryptoManager implements VaultCryptoAPI {
         }
     }
 
+    private static final int MAX_WALLET_CACHE_SIZE = 5000;
+
     private Map<String, Double> getOrLoadPlayerWallets(UUID uuid) {
+        if (cryptoWallets.size() >= MAX_WALLET_CACHE_SIZE && !cryptoWallets.containsKey(uuid)) {
+            cryptoWallets.keySet().removeIf(id -> Bukkit.getPlayer(id) == null);
+            if (cryptoWallets.size() >= MAX_WALLET_CACHE_SIZE) {
+                saveAllAndClear();
+            }
+        }
         return cryptoWallets.computeIfAbsent(uuid, k -> {
             LocalFailoverManager failover = LocalFailoverManager.getInstance();
             Map<String, Double> loaded = failover != null ? failover.loadCryptoWalletForPlayer(k) : null;
@@ -209,10 +216,14 @@ public class CryptoManager implements VaultCryptoAPI {
         if (uuid == null) return;
         savePlayerWallet(uuid);
         cryptoWallets.remove(uuid);
+        long now = System.currentTimeMillis();
         long cooldownMs = (plugin != null ? plugin.getConfig().getLong("crypto.mining-cooldown-seconds", 60L) : 60L) * 1000L;
         Long lastMine = lastMineTimestamps.get(uuid);
-        if (lastMine != null && (System.currentTimeMillis() - lastMine) >= cooldownMs) {
+        if (lastMine != null && (now - lastMine) >= cooldownMs) {
             lastMineTimestamps.remove(uuid);
+        }
+        if (lastMineTimestamps.size() > MAX_WALLET_CACHE_SIZE) {
+            lastMineTimestamps.entrySet().removeIf(e -> (now - e.getValue()) >= cooldownMs);
         }
     }
 
