@@ -229,6 +229,17 @@ public class ExchangeRateManager implements CurrencyExchangeAPI {
         return new ExchangeResult(res.success, res.message, res.receivedAmount, res.newFromBalance, res.newToBalance);
     }
 
+    @Override
+    public java.util.concurrent.CompletableFuture<ExchangeResult> exchangeAsync(OfflinePlayer player, String fromCurrency, String toCurrency, double amount) {
+        OptimizedEconomy primary = net.milkbowl.vault.Vault.getPrimaryEconomy();
+        if (primary != null && primary.getAsyncExecutor() != null) {
+            return java.util.concurrent.CompletableFuture.supplyAsync(
+                    () -> exchange(player, fromCurrency, toCurrency, amount),
+                    primary.getAsyncExecutor());
+        }
+        return java.util.concurrent.CompletableFuture.supplyAsync(() -> exchange(player, fromCurrency, toCurrency, amount));
+    }
+
     public ConversionResult convert(Player player, String fromCurrency, String toCurrency, double amount) {
         return convert((OfflinePlayer) player, fromCurrency, toCurrency, amount);
     }

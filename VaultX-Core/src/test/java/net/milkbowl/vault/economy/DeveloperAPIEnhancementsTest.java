@@ -30,8 +30,9 @@ class DeveloperAPIEnhancementsTest {
         OfflinePlayer alice = mockPlayer(UUID.randomUUID(), "Alice");
         OfflinePlayer bob = mockPlayer(UUID.randomUUID(), "Bob");
 
-        EconomyResponse transfer = econ.transferCurrency(alice, bob, "gems", 40.0);
+        EconomyResponse transfer = econ.transferCurrency(alice, bob, "gems", 40.0, "Shop purchase");
         assertTrue(transfer.transactionSuccess());
+        assertEquals("Shop purchase", transfer.errorMessage);
         assertEquals(60.0, econ.getCurrencyBalance(alice, "gems"), 1e-6);
         assertEquals(140.0, econ.getCurrencyBalance(bob, "gems"), 1e-6);
 
@@ -84,6 +85,8 @@ class DeveloperAPIEnhancementsTest {
     @Test
     void testCurrencyRegistryInfoAndEvents() {
         CurrencyService service = new CurrencyService(null);
+        assertTrue(service.getCurrencyInfo("default").isPresent());
+        assertEquals("$", service.getCurrencyInfo("default").get().symbol());
         assertFalse(service.isCurrencyRegistered("shards"));
         assertTrue(service.registerCurrency("shards", "🔮", 10.0, 2.5));
         assertTrue(service.isCurrencyRegistered("shards"));

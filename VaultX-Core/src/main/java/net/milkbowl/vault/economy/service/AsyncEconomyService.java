@@ -111,4 +111,9 @@ public class AsyncEconomyService implements VaultAsyncEconomy {
     public CompletableFuture<EconomyResponse> transferCurrencyAsync(OfflinePlayer from, OfflinePlayer to, String currency, double amount) {
         return CompletableFuture.supplyAsync(() -> economy.transferCurrency(from, to, currency, amount), asyncExecutor);
     }
+
+    @Override
+    public CompletableFuture<EconomyResponse> transferCurrencyAsync(OfflinePlayer from, OfflinePlayer to, String currency, double amount, String reason) {
+        return CompletableFuture.supplyAsync(() -> economy.transferCurrency(from, to, currency, amount, reason), asyncExecutor);
+    }
 }

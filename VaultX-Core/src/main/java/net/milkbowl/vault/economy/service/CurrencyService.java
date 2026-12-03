@@ -115,6 +115,12 @@ public class CurrencyService implements VaultCurrencyRegistry, VaultFormatAPI {
         if (nativeCfg != null) {
             return Optional.of(new CurrencyInfo(key, nativeCfg.symbol, nativeCfg.startingBalance, nativeCfg.exchangeRate, false));
         }
+        if ("default".equals(key)) {
+            return Optional.of(new CurrencyInfo("default", formatSymbol, 0.0, 1.0, false));
+        }
+        if (exchangeRates != null && exchangeRates.contains(key)) {
+            return Optional.of(new CurrencyInfo(key, getCurrencySymbol(key), 0.0, exchangeRates.getDouble(key, 1.0), false));
+        }
         return Optional.empty();
     }
 

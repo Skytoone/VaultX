@@ -690,54 +690,62 @@ public class OptimizedEconomy implements MultiCurrencyEconomy {
         }
         String curr = (currency == null || currency.isEmpty()) ? "default" : currency.toLowerCase();
         boolean isDefault = "default".equals(curr);
+        String cacheCurr = isDefault ? null : curr;
 
-        if (isDefault && delegate != null) {
-            double current = delegate.getBalance(player);
-            double diff = targetBalance - current;
-            EconomyResponse res;
-            if (Math.abs(diff) < 1e-9) {
-                res = new EconomyResponse(0, current, EconomyResponse.ResponseType.SUCCESS, "");
-            } else if (diff > 0) {
-                res = delegate.depositPlayer(player, diff);
-            } else {
-                res = delegate.withdrawPlayer(player, -diff);
-            }
-            if (res.transactionSuccess()) {
-                balanceCacheManager.updateCache(player, null, res.balance);
-                transactionExecutorService.triggerEventAsync(player, null, targetBalance, "default", TransactionType.SET, res.balance);
-            }
-            return res;
-        }
-
-        if (!isDefault && delegate != null) {
-            Double delegateBal = currencyService.invokeDelegateGetCurrencyBalance(delegate, player, curr);
-            if (delegateBal != null) {
-                double diff = targetBalance - delegateBal;
+        return transactionExecutorService.executeLocked(player, cacheCurr, () -> {
+            if (isDefault && delegate != null) {
+                double current = delegate.getBalance(player);
+                double diff = targetBalance - current;
                 EconomyResponse res;
                 if (Math.abs(diff) < 1e-9) {
-                    res = new EconomyResponse(0, delegateBal, EconomyResponse.ResponseType.SUCCESS, "");
+                    res = new EconomyResponse(0, current, EconomyResponse.ResponseType.SUCCESS, "");
                 } else if (diff > 0) {
-                    res = currencyService.invokeDelegateDepositCurrency(delegate, player, curr, diff);
+                    res = delegate.depositPlayer(player, diff);
                 } else {
-                    res = currencyService.invokeDelegateWithdrawCurrency(delegate, player, curr, -diff);
+                    res = delegate.withdrawPlayer(player, -diff);
                 }
-                if (res != null && res.transactionSuccess()) {
-                    balanceCacheManager.updateCache(player, curr, res.balance);
-                    transactionExecutorService.triggerEventAsync(player, null, targetBalance, curr, TransactionType.SET, res.balance);
-                    return res;
+                if (res.transactionSuccess()) {
+                    balanceCacheManager.updateCache(player, null, res.balance);
+                    transactionExecutorService.triggerEventAsync(player, null, targetBalance, "default", TransactionType.SET, res.balance);
+                }
+                return res;
+            }
+
+            if (!isDefault && delegate != null) {
+                Double delegateBal = currencyService.invokeDelegateGetCurrencyBalance(delegate, player, curr);
+                if (delegateBal != null) {
+                    double diff = targetBalance - delegateBal;
+                    EconomyResponse res;
+                    if (Math.abs(diff) < 1e-9) {
+                        res = new EconomyResponse(0, delegateBal, EconomyResponse.ResponseType.SUCCESS, "");
+                    } else if (diff > 0) {
+                        res = currencyService.invokeDelegateDepositCurrency(delegate, player, curr, diff);
+                    } else {
+                        res = currencyService.invokeDelegateWithdrawCurrency(delegate, player, curr, -diff);
+                    }
+                    if (res != null && res.transactionSuccess()) {
+                        balanceCacheManager.updateCache(player, curr, res.balance);
+                        transactionExecutorService.triggerEventAsync(player, null, targetBalance, curr, TransactionType.SET, res.balance);
+                        return res;
+                    }
                 }
             }
-        }
 
-        // Native VaultX storage: direct set (no deposit-on-top!)
-        saveCustomCurrencyBalance(player, curr, targetBalance);
-        balanceCacheManager.updateCache(player, isDefault ? null : curr, targetBalance);
-        transactionExecutorService.triggerEventAsync(player, null, targetBalance, curr, TransactionType.SET, targetBalance);
-        return new EconomyResponse(targetBalance, targetBalance, EconomyResponse.ResponseType.SUCCESS, "");
+            // Native VaultX storage: direct set (no deposit-on-top!)
+            saveCustomCurrencyBalance(player, curr, targetBalance);
+            balanceCacheManager.updateCache(player, cacheCurr, targetBalance);
+            transactionExecutorService.triggerEventAsync(player, null, targetBalance, curr, TransactionType.SET, targetBalance);
+            return new EconomyResponse(targetBalance, targetBalance, EconomyResponse.ResponseType.SUCCESS, "");
+        });
     }
 
     @Override
     public EconomyResponse transferCurrency(OfflinePlayer from, OfflinePlayer to, String currency, double amount) {
+        return transferCurrency(from, to, currency, amount, null);
+    }
+
+    @Override
+    public EconomyResponse transferCurrency(OfflinePlayer from, OfflinePlayer to, String currency, double amount, String reason) {
         if (from == null || to == null) {
             return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Sender and receiver must not be null");
         }
@@ -757,6 +765,7 @@ public class OptimizedEconomy implements MultiCurrencyEconomy {
                 cacheCurr,
                 "TRANSFER_" + curr,
                 TransactionType.TRANSFER,
+                reason,
                 this::getBalance,
                 c -> getCurrencyBalance(from, c),
                 () -> {
@@ -770,7 +779,7 @@ public class OptimizedEconomy implements MultiCurrencyEconomy {
                         return dRes;
                     }
                     balanceCacheManager.updateCache(to, cacheCurr, dRes.balance);
-                    return new EconomyResponse(amount, wRes.balance, EconomyResponse.ResponseType.SUCCESS, "");
+                    return new EconomyResponse(amount, wRes.balance, EconomyResponse.ResponseType.SUCCESS, reason != null ? reason : "");
                 }
         );
     }

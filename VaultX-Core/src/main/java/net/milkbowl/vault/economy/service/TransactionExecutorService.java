@@ -58,6 +58,20 @@ public class TransactionExecutorService {
             Function<OfflinePlayer, Double> balanceSupplier,
             Function<String, Double> currencyBalanceSupplier,
             EconomyTransaction transaction) {
+        return executeTransaction(player, targetPlayer, amount, currency, type, eventType, null, balanceSupplier, currencyBalanceSupplier, transaction);
+    }
+
+    public EconomyResponse executeTransaction(
+            OfflinePlayer player,
+            OfflinePlayer targetPlayer,
+            double amount,
+            String currency,
+            String type,
+            TransactionType eventType,
+            String reason,
+            Function<OfflinePlayer, Double> balanceSupplier,
+            Function<String, Double> currencyBalanceSupplier,
+            EconomyTransaction transaction) {
 
         if (balanceCacheManager.isRateLimited(player)) {
             return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Rate limit exceeded");
@@ -71,27 +85,49 @@ public class TransactionExecutorService {
 
         VaultRedisManager redis = VaultRedisManager.getInstance();
         boolean redisOnline = redis != null && redis.isOnline();
-        String lockVal = null;
-        String lockKey = null;
-        ReentrantLock localLock;
-        if (redisOnline) {
-            lockVal = UUID.randomUUID().toString();
-            lockKey = player.getUniqueId().toString() + ":" + (currency == null ? "default" : currency.toLowerCase());
-            localLock = localLocks.getLock(lockKey);
-        } else {
-            localLock = localLocks.getLock(player.getUniqueId());
-        }
-        boolean locked = false;
+        String currNorm = currency == null ? "default" : currency.toLowerCase();
 
-        localLock.lock();
+        UUID firstUuid = player.getUniqueId();
+        UUID secondUuid = (targetPlayer != null && !targetPlayer.getUniqueId().equals(firstUuid))
+                ? targetPlayer.getUniqueId()
+                : null;
+        if (secondUuid != null && firstUuid.compareTo(secondUuid) > 0) {
+            UUID tmp = firstUuid;
+            firstUuid = secondUuid;
+            secondUuid = tmp;
+        }
+
+        String firstKey = redisOnline ? (firstUuid + ":" + currNorm) : null;
+        String secondKey = (redisOnline && secondUuid != null) ? (secondUuid + ":" + currNorm) : null;
+        String lockVal = redisOnline ? UUID.randomUUID().toString() : null;
+
+        ReentrantLock firstLocal = redisOnline ? localLocks.getLock(firstKey) : localLocks.getLock(firstUuid);
+        ReentrantLock secondLocal = (secondUuid != null)
+                ? (redisOnline ? localLocks.getLock(secondKey) : localLocks.getLock(secondUuid))
+                : null;
+
+        boolean firstRedisLocked = false;
+        boolean secondRedisLocked = false;
+
+        firstLocal.lock();
+        if (secondLocal != null) {
+            secondLocal.lock();
+        }
         double currentBalance = 0.0;
         boolean balanceFetched = false;
         try {
             if (redisOnline) {
-                locked = redis.acquireLock(lockKey, lockVal, 3000);
-                if (!locked) {
+                firstRedisLocked = redis.acquireLock(firstKey, lockVal, 3000);
+                if (!firstRedisLocked) {
                     currentBalance = (currency == null) ? balanceSupplier.apply(player) : currencyBalanceSupplier.apply(currency);
                     return new EconomyResponse(0, currentBalance, EconomyResponse.ResponseType.FAILURE, "Account lock active. Try again in a moment.");
+                }
+                if (secondKey != null) {
+                    secondRedisLocked = redis.acquireLock(secondKey, lockVal, 3000);
+                    if (!secondRedisLocked) {
+                        currentBalance = (currency == null) ? balanceSupplier.apply(player) : currencyBalanceSupplier.apply(currency);
+                        return new EconomyResponse(0, currentBalance, EconomyResponse.ResponseType.FAILURE, "Target account lock active. Try again in a moment.");
+                    }
                 }
             }
 
@@ -126,7 +162,7 @@ public class TransactionExecutorService {
             EconomyResponse response = transaction.execute();
             if (response.transactionSuccess()) {
                 balanceCacheManager.updateCache(player, currency, response.balance);
-                triggerEventAsync(player, targetPlayer, amount, currency, eventType, response.balance);
+                triggerEventAsync(player, targetPlayer, amount, currency, eventType, reason, response.balance);
                 if (firewall != null) {
                     firewall.recordTransaction(player, amount);
                 }
@@ -151,7 +187,46 @@ public class TransactionExecutorService {
             }
             return new EconomyResponse(0, currentBalance, EconomyResponse.ResponseType.FAILURE, "Transaction error: " + e.getMessage());
         } finally {
-            if (redis != null && locked) {
+            if (redis != null && secondRedisLocked) {
+                redis.releaseLock(secondKey, lockVal);
+            }
+            if (redis != null && firstRedisLocked) {
+                redis.releaseLock(firstKey, lockVal);
+            }
+            if (secondLocal != null) {
+                secondLocal.unlock();
+            }
+            firstLocal.unlock();
+        }
+    }
+
+    /**
+     * Executes an account-scoped operation (such as setCurrencyBalance) under local + Redis lock.
+     */
+    public EconomyResponse executeLocked(OfflinePlayer player, String currency, EconomyTransaction action) {
+        if (player == null) {
+            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Player cannot be null");
+        }
+        VaultRedisManager redis = VaultRedisManager.getInstance();
+        boolean redisOnline = redis != null && redis.isOnline();
+        String lockKey = redisOnline ? (player.getUniqueId() + ":" + (currency == null ? "default" : currency.toLowerCase())) : null;
+        String lockVal = redisOnline ? UUID.randomUUID().toString() : null;
+        ReentrantLock localLock = redisOnline ? localLocks.getLock(lockKey) : localLocks.getLock(player.getUniqueId());
+        boolean redisLocked = false;
+
+        localLock.lock();
+        try {
+            if (redisOnline) {
+                redisLocked = redis.acquireLock(lockKey, lockVal, 3000);
+                if (!redisLocked) {
+                    return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Account lock active. Try again in a moment.");
+                }
+            }
+            return action.execute();
+        } catch (Exception e) {
+            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Transaction error: " + e.getMessage());
+        } finally {
+            if (redis != null && redisLocked) {
                 redis.releaseLock(lockKey, lockVal);
             }
             localLock.unlock();
@@ -159,6 +234,10 @@ public class TransactionExecutorService {
     }
 
     public void triggerEventAsync(OfflinePlayer player, OfflinePlayer targetPlayer, double amount, String currency, TransactionType type, double newBalance) {
+        triggerEventAsync(player, targetPlayer, amount, currency, type, null, newBalance);
+    }
+
+    public void triggerEventAsync(OfflinePlayer player, OfflinePlayer targetPlayer, double amount, String currency, TransactionType type, String reason, double newBalance) {
         boolean hasListeners = VaultTransactionEvent.getHandlerList().getRegisteredListeners().length > 0;
         var fm = net.milkbowl.vault.Vault.getFailoverManager();
         boolean hasFailover = fm != null && player != null;
@@ -177,7 +256,7 @@ public class TransactionExecutorService {
         String curr = currency == null ? "default" : currency;
         FoliaScheduler.runAsync(plugin, () -> {
             if (hasListeners) {
-                VaultTransactionEvent event = new VaultTransactionEvent(player, targetPlayer, amount, curr, type, caller, null, newBalance);
+                VaultTransactionEvent event = new VaultTransactionEvent(player, targetPlayer, amount, curr, type, caller, reason, newBalance);
                 Bukkit.getPluginManager().callEvent(event);
             }
             if (hasFailover) {

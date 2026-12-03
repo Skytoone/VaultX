@@ -168,4 +168,15 @@ public interface MultiCurrencyEconomy extends Economy {
         }
         return transferCurrency(Bukkit.getOfflinePlayer(fromUuid), Bukkit.getOfflinePlayer(toUuid), currency, amount);
     }
+
+    /**
+     * Transfers an amount in a specific currency from one player to another with an optional audit/event reason.
+     */
+    default EconomyResponse transferCurrency(OfflinePlayer from, OfflinePlayer to, String currency, double amount, String reason) {
+        EconomyResponse res = transferCurrency(from, to, currency, amount);
+        if (res.transactionSuccess() && reason != null) {
+            return new EconomyResponse(res.amount, res.balance, res.type, reason);
+        }
+        return res;
+    }
 }

@@ -166,4 +166,11 @@ public interface VaultAsyncEconomy {
         }
         return transferCurrencyAsync(Bukkit.getOfflinePlayer(fromUuid), Bukkit.getOfflinePlayer(toUuid), currency, amount);
     }
+
+    default CompletableFuture<EconomyResponse> transferCurrencyAsync(OfflinePlayer from, OfflinePlayer to, String currency, double amount, String reason) {
+        return transferCurrencyAsync(from, to, currency, amount).thenApply(res ->
+                res.transactionSuccess() && reason != null
+                        ? new EconomyResponse(res.amount, res.balance, res.type, reason)
+                        : res);
+    }
 }

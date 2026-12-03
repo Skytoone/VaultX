@@ -126,10 +126,7 @@ public class VaultTransactionBuilder {
             if (asyncOpt.isPresent()) {
                 var asyncEcon = asyncOpt.get();
                 if (sender != null && receiver != null) {
-                    return asyncEcon.transferCurrencyAsync(sender, receiver, currency, amount)
-                            .thenApply(res -> res.transactionSuccess() && reason != null
-                                    ? new EconomyResponse(res.amount, res.balance, res.type, reason)
-                                    : res);
+                    return asyncEcon.transferCurrencyAsync(sender, receiver, currency, amount, reason);
                 }
                 if (sender != null) {
                     return asyncEcon.withdrawCurrencyPlayerAsync(sender, currency, amount)
@@ -159,11 +156,7 @@ public class VaultTransactionBuilder {
         }
 
         if (sender != null && receiver != null && !applyTax) {
-            EconomyResponse transferRes = econ.transferCurrency(sender, receiver, currency, amount);
-            if (transferRes.transactionSuccess() && reason != null) {
-                return new EconomyResponse(transferRes.amount, transferRes.balance, transferRes.type, reason);
-            }
-            return transferRes;
+            return econ.transferCurrency(sender, receiver, currency, amount, reason);
         }
 
         if (sender != null) {
