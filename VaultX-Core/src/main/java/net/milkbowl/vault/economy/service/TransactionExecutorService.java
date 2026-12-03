@@ -45,6 +45,19 @@ public class TransactionExecutorService {
             Function<OfflinePlayer, Double> balanceSupplier,
             Function<String, Double> currencyBalanceSupplier,
             EconomyTransaction transaction) {
+        return executeTransaction(player, null, amount, currency, type, eventType, balanceSupplier, currencyBalanceSupplier, transaction);
+    }
+
+    public EconomyResponse executeTransaction(
+            OfflinePlayer player,
+            OfflinePlayer targetPlayer,
+            double amount,
+            String currency,
+            String type,
+            TransactionType eventType,
+            Function<OfflinePlayer, Double> balanceSupplier,
+            Function<String, Double> currencyBalanceSupplier,
+            EconomyTransaction transaction) {
 
         if (balanceCacheManager.isRateLimited(player)) {
             return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Rate limit exceeded");
@@ -91,10 +104,13 @@ public class TransactionExecutorService {
             }
 
             if (hasPreListeners) {
-                VaultPreTransactionEvent.TransactionType preType = (eventType == TransactionType.DEPOSIT)
-                        ? VaultPreTransactionEvent.TransactionType.DEPOSIT
-                        : VaultPreTransactionEvent.TransactionType.WITHDRAW;
-                VaultPreTransactionEvent preEvent = new VaultPreTransactionEvent(player, amount, currency, preType, findCallerPlugin());
+                VaultPreTransactionEvent.TransactionType preType = switch (eventType) {
+                    case DEPOSIT -> VaultPreTransactionEvent.TransactionType.DEPOSIT;
+                    case WITHDRAW -> VaultPreTransactionEvent.TransactionType.WITHDRAW;
+                    case TRANSFER -> VaultPreTransactionEvent.TransactionType.TRANSFER;
+                    case SET -> VaultPreTransactionEvent.TransactionType.SET;
+                };
+                VaultPreTransactionEvent preEvent = new VaultPreTransactionEvent(player, targetPlayer, amount, currency, preType, findCallerPlugin());
                 Bukkit.getPluginManager().callEvent(preEvent);
                 if (preEvent.isCancelled()) {
                     return new EconomyResponse(0, currentBalance, EconomyResponse.ResponseType.FAILURE, preEvent.getCancelReason());
@@ -110,7 +126,7 @@ public class TransactionExecutorService {
             EconomyResponse response = transaction.execute();
             if (response.transactionSuccess()) {
                 balanceCacheManager.updateCache(player, currency, response.balance);
-                triggerEventAsync(player, amount, currency, eventType, response.balance);
+                triggerEventAsync(player, targetPlayer, amount, currency, eventType, response.balance);
                 if (firewall != null) {
                     firewall.recordTransaction(player, amount);
                 }
@@ -142,7 +158,7 @@ public class TransactionExecutorService {
         }
     }
 
-    private void triggerEventAsync(OfflinePlayer player, double amount, String currency, TransactionType type, double newBalance) {
+    public void triggerEventAsync(OfflinePlayer player, OfflinePlayer targetPlayer, double amount, String currency, TransactionType type, double newBalance) {
         boolean hasListeners = VaultTransactionEvent.getHandlerList().getRegisteredListeners().length > 0;
         var fm = net.milkbowl.vault.Vault.getFailoverManager();
         boolean hasFailover = fm != null && player != null;
@@ -161,7 +177,7 @@ public class TransactionExecutorService {
         String curr = currency == null ? "default" : currency;
         FoliaScheduler.runAsync(plugin, () -> {
             if (hasListeners) {
-                VaultTransactionEvent event = new VaultTransactionEvent(player, null, amount, curr, type, caller, null, newBalance);
+                VaultTransactionEvent event = new VaultTransactionEvent(player, targetPlayer, amount, curr, type, caller, null, newBalance);
                 Bukkit.getPluginManager().callEvent(event);
             }
             if (hasFailover) {

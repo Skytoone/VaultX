@@ -601,37 +601,37 @@ public class OptimizedEconomy implements MultiCurrencyEconomy {
 
     @Override
     public EconomyResponse withdrawCurrencyPlayer(OfflinePlayer player, String currency, double amount) {
-        return executeTransaction(player, amount, currency, "WITHDRAW_" + currency, TransactionType.WITHDRAW, () -> {
-            EconomyResponse delegateRes = currencyService.invokeDelegateWithdrawCurrency(delegate, player, currency, amount);
-            if (delegateRes != null) {
-                if (!delegateRes.transactionSuccess() && exchangeService.isAutoConvertEnabled()) {
-                    return exchangeService.handleAutoConvertWithdraw(player, currency, amount,
-                            this::getBalance,
-                            this::withdrawPlayer,
-                            c -> getCurrencyBalance(player, c));
-                }
-                return delegateRes;
-            } else {
-                if (currency.equalsIgnoreCase("default")) {
-                    return (delegate != null) ? delegate.withdrawPlayer(player, amount)
-                            : withdrawNativeDefault(player, amount);
-                } else {
-                    double bal = getCurrencyBalance(player, currency);
-                    if (net.milkbowl.vault.util.MoneyMath.compare(bal, amount) >= 0) {
-                        bal = net.milkbowl.vault.util.MoneyMath.subtractNonNegative(bal, amount);
-                        saveCustomCurrencyBalance(player, currency, bal);
-                        return new EconomyResponse(amount, bal, EconomyResponse.ResponseType.SUCCESS, "");
-                    } else if (exchangeService.isAutoConvertEnabled()) {
-                        return exchangeService.handleAutoConvertWithdraw(player, currency, amount,
-                                this::getBalance,
-                                this::withdrawPlayer,
-                                c -> getCurrencyBalance(player, c));
-                    } else {
-                        return new EconomyResponse(0, bal, EconomyResponse.ResponseType.FAILURE, "Not enough funds");
-                    }
-                }
+        return executeTransaction(player, amount, currency, "WITHDRAW_" + currency, TransactionType.WITHDRAW,
+                () -> withdrawCurrencyInternal(player, currency, amount));
+    }
+
+    private EconomyResponse withdrawCurrencyInternal(OfflinePlayer player, String currency, double amount) {
+        EconomyResponse delegateRes = currencyService.invokeDelegateWithdrawCurrency(delegate, player, currency, amount);
+        if (delegateRes != null) {
+            if (!delegateRes.transactionSuccess() && exchangeService.isAutoConvertEnabled()) {
+                return exchangeService.handleAutoConvertWithdraw(player, currency, amount,
+                        this::getBalance,
+                        this::withdrawPlayer,
+                        c -> getCurrencyBalance(player, c));
             }
-        });
+            return delegateRes;
+        }
+        if (currency.equalsIgnoreCase("default")) {
+            return (delegate != null) ? delegate.withdrawPlayer(player, amount)
+                    : withdrawNativeDefault(player, amount);
+        }
+        double bal = getCurrencyBalance(player, currency);
+        if (net.milkbowl.vault.util.MoneyMath.compare(bal, amount) >= 0) {
+            bal = net.milkbowl.vault.util.MoneyMath.subtractNonNegative(bal, amount);
+            saveCustomCurrencyBalance(player, currency, bal);
+            return new EconomyResponse(amount, bal, EconomyResponse.ResponseType.SUCCESS, "");
+        } else if (exchangeService.isAutoConvertEnabled()) {
+            return exchangeService.handleAutoConvertWithdraw(player, currency, amount,
+                    this::getBalance,
+                    this::withdrawPlayer,
+                    c -> getCurrencyBalance(player, c));
+        }
+        return new EconomyResponse(0, bal, EconomyResponse.ResponseType.FAILURE, "Not enough funds");
     }
 
     @Override
@@ -644,21 +644,22 @@ public class OptimizedEconomy implements MultiCurrencyEconomy {
 
     @Override
     public EconomyResponse depositCurrencyPlayer(OfflinePlayer player, String currency, double amount) {
-        return executeTransaction(player, amount, currency, "DEPOSIT_" + currency, TransactionType.DEPOSIT, () -> {
-            EconomyResponse delegateRes = currencyService.invokeDelegateDepositCurrency(delegate, player, currency, amount);
-            if (delegateRes != null) {
-                return delegateRes;
-            } else {
-                if (currency.equalsIgnoreCase("default")) {
-                    return (delegate != null) ? delegate.depositPlayer(player, amount)
-                            : depositNativeDefault(player, amount);
-                } else {
-                    double bal = net.milkbowl.vault.util.MoneyMath.add(getCurrencyBalance(player, currency), amount);
-                    saveCustomCurrencyBalance(player, currency, bal);
-                    return new EconomyResponse(amount, bal, EconomyResponse.ResponseType.SUCCESS, "");
-                }
-            }
-        });
+        return executeTransaction(player, amount, currency, "DEPOSIT_" + currency, TransactionType.DEPOSIT,
+                () -> depositCurrencyInternal(player, currency, amount));
+    }
+
+    private EconomyResponse depositCurrencyInternal(OfflinePlayer player, String currency, double amount) {
+        EconomyResponse delegateRes = currencyService.invokeDelegateDepositCurrency(delegate, player, currency, amount);
+        if (delegateRes != null) {
+            return delegateRes;
+        }
+        if (currency.equalsIgnoreCase("default")) {
+            return (delegate != null) ? delegate.depositPlayer(player, amount)
+                    : depositNativeDefault(player, amount);
+        }
+        double bal = net.milkbowl.vault.util.MoneyMath.add(getCurrencyBalance(player, currency), amount);
+        saveCustomCurrencyBalance(player, currency, bal);
+        return new EconomyResponse(amount, bal, EconomyResponse.ResponseType.SUCCESS, "");
     }
 
     @Override
@@ -703,6 +704,7 @@ public class OptimizedEconomy implements MultiCurrencyEconomy {
             }
             if (res.transactionSuccess()) {
                 balanceCacheManager.updateCache(player, null, res.balance);
+                transactionExecutorService.triggerEventAsync(player, null, targetBalance, "default", TransactionType.SET, res.balance);
             }
             return res;
         }
@@ -721,6 +723,7 @@ public class OptimizedEconomy implements MultiCurrencyEconomy {
                 }
                 if (res != null && res.transactionSuccess()) {
                     balanceCacheManager.updateCache(player, curr, res.balance);
+                    transactionExecutorService.triggerEventAsync(player, null, targetBalance, curr, TransactionType.SET, res.balance);
                     return res;
                 }
             }
@@ -729,6 +732,46 @@ public class OptimizedEconomy implements MultiCurrencyEconomy {
         // Native VaultX storage: direct set (no deposit-on-top!)
         saveCustomCurrencyBalance(player, curr, targetBalance);
         balanceCacheManager.updateCache(player, isDefault ? null : curr, targetBalance);
+        transactionExecutorService.triggerEventAsync(player, null, targetBalance, curr, TransactionType.SET, targetBalance);
         return new EconomyResponse(targetBalance, targetBalance, EconomyResponse.ResponseType.SUCCESS, "");
+    }
+
+    @Override
+    public EconomyResponse transferCurrency(OfflinePlayer from, OfflinePlayer to, String currency, double amount) {
+        if (from == null || to == null) {
+            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Sender and receiver must not be null");
+        }
+        if (Double.isNaN(amount) || Double.isInfinite(amount) || amount <= 0) {
+            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Transfer amount must be positive");
+        }
+        if (from.getUniqueId().equals(to.getUniqueId())) {
+            return new EconomyResponse(0, getCurrencyBalance(from, currency), EconomyResponse.ResponseType.FAILURE, "Cannot transfer to self");
+        }
+        String curr = (currency == null || currency.isEmpty()) ? "default" : currency.toLowerCase();
+        String cacheCurr = "default".equals(curr) ? null : curr;
+
+        return transactionExecutorService.executeTransaction(
+                from,
+                to,
+                amount,
+                cacheCurr,
+                "TRANSFER_" + curr,
+                TransactionType.TRANSFER,
+                this::getBalance,
+                c -> getCurrencyBalance(from, c),
+                () -> {
+                    EconomyResponse wRes = withdrawCurrencyInternal(from, curr, amount);
+                    if (!wRes.transactionSuccess()) {
+                        return wRes;
+                    }
+                    EconomyResponse dRes = depositCurrencyInternal(to, curr, amount);
+                    if (!dRes.transactionSuccess()) {
+                        depositCurrencyInternal(from, curr, amount);
+                        return dRes;
+                    }
+                    balanceCacheManager.updateCache(to, cacheCurr, dRes.balance);
+                    return new EconomyResponse(amount, wRes.balance, EconomyResponse.ResponseType.SUCCESS, "");
+                }
+        );
     }
 }

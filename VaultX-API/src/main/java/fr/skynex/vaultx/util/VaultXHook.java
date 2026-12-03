@@ -328,4 +328,12 @@ public final class VaultXHook {
         RegisteredServiceProvider<VaultCorporationAPI> rsp = Bukkit.getServicesManager().getRegistration(VaultCorporationAPI.class);
         return rsp != null ? Optional.ofNullable(rsp.getProvider()) : Optional.empty();
     }
+
+    /**
+     * @return VaultUnlocked (Vault2) BigDecimal &amp; UUID-first Economy service provider if available.
+     */
+    public static Optional<net.milkbowl.vault2.economy.Economy> getVaultUnlockedEconomy() {
+        RegisteredServiceProvider<net.milkbowl.vault2.economy.Economy> rsp = Bukkit.getServicesManager().getRegistration(net.milkbowl.vault2.economy.Economy.class);
+        return rsp != null ? Optional.ofNullable(rsp.getProvider()) : Optional.empty();
+    }
 }

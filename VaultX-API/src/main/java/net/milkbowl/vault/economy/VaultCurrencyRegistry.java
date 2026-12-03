@@ -2,11 +2,23 @@ package net.milkbowl.vault.economy;
 
 import org.bukkit.OfflinePlayer;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Interface allowing third-party plugins to dynamically register custom currency providers inside VaultX.
  */
 public interface VaultCurrencyRegistry {
+
+    /**
+     * Metadata describing a registered currency.
+     */
+    record CurrencyInfo(
+            String currencyId,
+            String symbol,
+            double startingBalance,
+            double exchangeRate,
+            boolean customProvider
+    ) {}
 
     interface CustomCurrencyProvider {
         double getBalance(OfflinePlayer player);
@@ -55,4 +67,20 @@ public interface VaultCurrencyRegistry {
      * @return List of all custom currencies registered dynamically
      */
     List<String> getRegisteredCustomCurrencies();
+
+    /**
+     * Checks whether a currency ID is currently registered in this registry.
+     */
+    default boolean isCurrencyRegistered(String currency) {
+        if (currency == null || currency.trim().isEmpty()) return false;
+        String target = currency.trim().toLowerCase();
+        return getRegisteredCustomCurrencies().stream().anyMatch(c -> c.equalsIgnoreCase(target));
+    }
+
+    /**
+     * Retrieves metadata about a registered currency if present.
+     */
+    default Optional<CurrencyInfo> getCurrencyInfo(String currency) {
+        return Optional.empty();
+    }
 }

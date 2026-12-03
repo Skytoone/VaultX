@@ -24,7 +24,9 @@ public class VaultTransactionEvent extends Event {
 
     public enum TransactionType {
         DEPOSIT,
-        WITHDRAW
+        WITHDRAW,
+        TRANSFER,
+        SET
     }
 
     /**

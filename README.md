@@ -146,6 +146,18 @@ public class QuickHookExample {
             econ.depositCurrencyPlayer(player, "tokens", 10.0);
         });
     }
+
+    public void transferAndVaultUnlocked(UUID fromUuid, UUID toUuid) {
+        // Atomic multi-currency transfer by UUID
+        VaultXHook.getAsyncEconomy().ifPresent(async ->
+            async.transferCurrencyAsync(fromUuid, toUuid, "gems", 25.0)
+        );
+
+        // Access VaultUnlocked (BigDecimal & UUID-first Economy)
+        VaultXHook.getVaultUnlockedEconomy().ifPresent(vault2 ->
+            vault2.deposit("MyPlugin", toUuid, java.math.BigDecimal.valueOf(100.0))
+        );
+    }
 }
 ```
 

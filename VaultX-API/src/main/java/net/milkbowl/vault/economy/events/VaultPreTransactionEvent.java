@@ -26,7 +26,9 @@ public class VaultPreTransactionEvent extends Event implements Cancellable {
 
     public enum TransactionType {
         DEPOSIT,
-        WITHDRAW
+        WITHDRAW,
+        TRANSFER,
+        SET
     }
 
     public VaultPreTransactionEvent(OfflinePlayer player, OfflinePlayer targetPlayer, double amount, String currency, TransactionType type, String callerPlugin) {

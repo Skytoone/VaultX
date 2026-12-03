@@ -6,6 +6,7 @@ import java.text.NumberFormat;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
+import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.plugin.Plugin;
@@ -15,6 +16,7 @@ import net.milkbowl.vault.economy.VaultFormatAPI;
 import net.milkbowl.vault.economy.Economy;
 import net.milkbowl.vault.economy.EconomyResponse;
 import net.milkbowl.vault.economy.MultiCurrencyEconomy;
+import net.milkbowl.vault.economy.events.VaultCurrencyRegisterEvent;
 
 /**
  * Manages currency registrations, multi-currency providers, currency symbols, and formatting.
@@ -65,7 +67,9 @@ public class CurrencyService implements VaultCurrencyRegistry, VaultFormatAPI {
     public boolean registerCurrency(String currency, CustomCurrencyProvider provider) {
         if (currency == null || provider == null)
             return false;
-        customProviders.put(currency.toLowerCase(), provider);
+        String key = currency.toLowerCase();
+        customProviders.put(key, provider);
+        fireCurrencyEvent(key, provider.getSymbol(), VaultCurrencyRegisterEvent.Action.REGISTERED, true);
         return true;
     }
 
@@ -73,8 +77,10 @@ public class CurrencyService implements VaultCurrencyRegistry, VaultFormatAPI {
         if (currency == null || currency.trim().isEmpty())
             return false;
         String key = currency.toLowerCase().trim();
+        String sym = symbol == null ? "$" : symbol;
         nativeRegisteredCurrencies.put(key,
-                new NativeCurrencyConfig(key, symbol == null ? "$" : symbol, startingBalance, exchangeRate));
+                new NativeCurrencyConfig(key, sym, startingBalance, exchangeRate));
+        fireCurrencyEvent(key, sym, VaultCurrencyRegisterEvent.Action.REGISTERED, false);
         return true;
     }
 
@@ -82,9 +88,43 @@ public class CurrencyService implements VaultCurrencyRegistry, VaultFormatAPI {
         if (currency == null)
             return false;
         String key = currency.toLowerCase().trim();
-        boolean removedProvider = customProviders.remove(key) != null;
-        boolean removedNative = nativeRegisteredCurrencies.remove(key) != null;
-        return removedProvider || removedNative;
+        CustomCurrencyProvider removedCustom = customProviders.remove(key);
+        NativeCurrencyConfig removedNative = nativeRegisteredCurrencies.remove(key);
+        if (removedCustom != null) {
+            fireCurrencyEvent(key, removedCustom.getSymbol(), VaultCurrencyRegisterEvent.Action.UNREGISTERED, true);
+            return true;
+        }
+        if (removedNative != null) {
+            fireCurrencyEvent(key, removedNative.symbol, VaultCurrencyRegisterEvent.Action.UNREGISTERED, false);
+            return true;
+        }
+        return false;
+    }
+
+    @Override
+    public Optional<CurrencyInfo> getCurrencyInfo(String currency) {
+        if (currency == null || currency.trim().isEmpty()) {
+            return Optional.empty();
+        }
+        String key = currency.toLowerCase().trim();
+        CustomCurrencyProvider custom = customProviders.get(key);
+        if (custom != null) {
+            return Optional.of(new CurrencyInfo(key, custom.getSymbol(), 0.0, 1.0, true));
+        }
+        NativeCurrencyConfig nativeCfg = nativeRegisteredCurrencies.get(key);
+        if (nativeCfg != null) {
+            return Optional.of(new CurrencyInfo(key, nativeCfg.symbol, nativeCfg.startingBalance, nativeCfg.exchangeRate, false));
+        }
+        return Optional.empty();
+    }
+
+    private void fireCurrencyEvent(String currency, String symbol, VaultCurrencyRegisterEvent.Action action, boolean customProvider) {
+        try {
+            if (Bukkit.getServer() != null && Bukkit.getPluginManager() != null) {
+                Bukkit.getPluginManager().callEvent(new VaultCurrencyRegisterEvent(currency, symbol, action, customProvider));
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     public List<String> getRegisteredCustomCurrencies() {

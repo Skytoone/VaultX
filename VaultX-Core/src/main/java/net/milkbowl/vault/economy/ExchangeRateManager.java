@@ -2,6 +2,7 @@ package net.milkbowl.vault.economy;
 
 import net.milkbowl.vault.persistence.repository.ExchangeRateRepository;
 import org.bukkit.Bukkit;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
@@ -222,7 +223,17 @@ public class ExchangeRateManager implements CurrencyExchangeAPI {
         return new SlippageQuote(qtyBeforeCap + (excessDefault / ceiling), ceiling);
     }
 
+    @Override
+    public ExchangeResult exchange(OfflinePlayer player, String fromCurrency, String toCurrency, double amount) {
+        ConversionResult res = convert((OfflinePlayer) player, fromCurrency, toCurrency, amount);
+        return new ExchangeResult(res.success, res.message, res.receivedAmount, res.newFromBalance, res.newToBalance);
+    }
+
     public ConversionResult convert(Player player, String fromCurrency, String toCurrency, double amount) {
+        return convert((OfflinePlayer) player, fromCurrency, toCurrency, amount);
+    }
+
+    public ConversionResult convert(OfflinePlayer player, String fromCurrency, String toCurrency, double amount) {
         if (player == null || fromCurrency == null || toCurrency == null
                 || !net.milkbowl.vault.util.MoneyMath.isValidPositive(amount)) {
             return new ConversionResult(false, "Invalid parameters.", 0, 0, 0);
