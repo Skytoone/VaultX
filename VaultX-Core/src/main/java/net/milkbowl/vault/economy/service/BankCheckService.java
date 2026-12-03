@@ -162,6 +162,7 @@ public class BankCheckService implements VaultCheckAPI {
             String checkId = UUID.randomUUID().toString();
             UUID creatorUuid = issuer != null ? issuer.getUniqueId() : new UUID(0L, 0L);
             fm.saveCheck(checkId, amount, curr, creatorUuid);
+            fireCheckEvent(issuer, checkId, amount, curr, net.milkbowl.vault.economy.events.VaultCheckEvent.Action.ISSUED);
 
             ItemStack check = new ItemStack(Material.PAPER, 1);
             ItemMeta meta = check.getItemMeta();
@@ -277,7 +278,19 @@ public class BankCheckService implements VaultCheckAPI {
             } else {
                 item.setAmount(0);
             }
+            fireCheckEvent(player, checkId, check.amount, check.currency, net.milkbowl.vault.economy.events.VaultCheckEvent.Action.REDEEMED);
             return depRes;
         }, asyncExecutor);
+    }
+
+    private void fireCheckEvent(OfflinePlayer actor, String checkId, double amount, String currency,
+                                net.milkbowl.vault.economy.events.VaultCheckEvent.Action action) {
+        try {
+            if (org.bukkit.Bukkit.getServer() != null && org.bukkit.Bukkit.getPluginManager() != null) {
+                org.bukkit.Bukkit.getPluginManager().callEvent(
+                        new net.milkbowl.vault.economy.events.VaultCheckEvent(actor, checkId, amount, currency, action));
+            }
+        } catch (Throwable ignored) {
+        }
     }
 }

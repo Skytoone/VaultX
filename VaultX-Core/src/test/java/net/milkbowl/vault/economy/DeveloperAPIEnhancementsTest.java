@@ -1,16 +1,20 @@
 package net.milkbowl.vault.economy;
 
 import fr.skynex.vaultx.util.VaultXTestKit;
-import net.milkbowl.vault.economy.events.VaultCurrencyRegisterEvent;
-import net.milkbowl.vault.economy.events.VaultPreTransactionEvent;
-import net.milkbowl.vault.economy.events.VaultTransactionEvent;
+import net.milkbowl.vault.economy.events.*;
+import net.milkbowl.vault.economy.service.BalanceCacheManager;
 import net.milkbowl.vault.economy.service.CurrencyService;
+import net.milkbowl.vault.economy.service.TransactionExecutorService;
 import org.bukkit.OfflinePlayer;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.when;
@@ -106,5 +110,74 @@ class DeveloperAPIEnhancementsTest {
         assertNotNull(VaultPreTransactionEvent.TransactionType.SET);
         VaultCurrencyRegisterEvent ev = new VaultCurrencyRegisterEvent("shards", "🔮", VaultCurrencyRegisterEvent.Action.REGISTERED, false);
         assertEquals("shards", ev.getCurrency());
+        assertEquals(VaultCheckEvent.Action.ISSUED, new VaultCheckEvent(null, "c1", 10.0, "default", VaultCheckEvent.Action.ISSUED).getAction());
+        assertEquals(VaultAuctionEvent.Action.CREATED, new VaultAuctionEvent("a1", UUID.randomUUID(), 50.0, "gems", VaultAuctionEvent.Action.CREATED).getAction());
+        assertEquals(VaultStakingEvent.Action.STAKED, new VaultStakingEvent(UUID.randomUUID(), "s1", 100.0, "default", VaultStakingEvent.Action.STAKED).getAction());
+        assertEquals(3, new VaultRollbackEvent(UUID.randomUUID(), true, false, 3, 2, "ok").getTotalTransactionsReverted());
+    }
+
+    @Test
+    void testConcurrentCrossTransfersConservationAndNoDeadlock() throws Exception {
+        BalanceCacheManager cache = Mockito.mock(BalanceCacheManager.class);
+        TransactionExecutorService executor = new TransactionExecutorService(null, cache, false);
+
+        UUID uuidA = UUID.randomUUID();
+        UUID uuidB = UUID.randomUUID();
+        OfflinePlayer playerA = mockPlayer(uuidA, "PlayerA");
+        OfflinePlayer playerB = mockPlayer(uuidB, "PlayerB");
+
+        Map<UUID, Double> balances = new ConcurrentHashMap<>();
+        balances.put(uuidA, 10_000.0);
+        balances.put(uuidB, 10_000.0);
+
+        int threads = 8;
+        int opsPerThread = 200;
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        CountDownLatch startLatch = new CountDownLatch(1);
+        List<Future<?>> futures = new ArrayList<>();
+
+        for (int t = 0; t < threads; t++) {
+            final boolean aToB = (t % 2 == 0);
+            futures.add(pool.submit(() -> {
+                startLatch.await();
+                OfflinePlayer from = aToB ? playerA : playerB;
+                OfflinePlayer to = aToB ? playerB : playerA;
+                UUID fromId = from.getUniqueId();
+                UUID toId = to.getUniqueId();
+
+                for (int i = 0; i < opsPerThread; i++) {
+                    executor.executeTransaction(
+                            from,
+                            to,
+                            1.0,
+                            null,
+                            "TRANSFER_default",
+                            VaultTransactionEvent.TransactionType.TRANSFER,
+                            "stress-test",
+                            p -> balances.getOrDefault(p.getUniqueId(), 0.0),
+                            c -> 0.0,
+                            () -> {
+                                double balFrom = balances.get(fromId);
+                                if (balFrom < 1.0) {
+                                    return new EconomyResponse(0, balFrom, EconomyResponse.ResponseType.FAILURE, "Insufficient funds");
+                                }
+                                balances.put(fromId, balFrom - 1.0);
+                                balances.put(toId, balances.get(toId) + 1.0);
+                                return new EconomyResponse(1.0, balFrom - 1.0, EconomyResponse.ResponseType.SUCCESS, "");
+                            }
+                    );
+                }
+                return null;
+            }));
+        }
+
+        startLatch.countDown();
+        for (Future<?> f : futures) {
+            f.get(15, TimeUnit.SECONDS);
+        }
+        pool.shutdownNow();
+
+        double total = balances.get(uuidA) + balances.get(uuidB);
+        assertEquals(20_000.0, total, 1e-6);
     }
 }

@@ -181,6 +181,7 @@ public class AuctionManager implements Listener, VaultAuctionAPI {
             if (failover != null) {
                 failover.saveAuction(listing);
             }
+            fireAuctionEvent(auctionId, seller.getUniqueId(), startingPrice, listing.currency(), net.milkbowl.vault.economy.events.VaultAuctionEvent.Action.CREATED);
             return listing;
         };
         return executor != null ? CompletableFuture.supplyAsync(supplier, executor) : CompletableFuture.supplyAsync(supplier);
@@ -234,6 +235,7 @@ public class AuctionManager implements Listener, VaultAuctionAPI {
                 if (failover != null) {
                     failover.saveAuction(updated);
                 }
+                fireAuctionEvent(auctionId, bidder.getUniqueId(), bidAmount, listing.currency(), net.milkbowl.vault.economy.events.VaultAuctionEvent.Action.BID);
                 return new EconomyResponse(bidAmount, getBalFunc.apply(bidder, listing.currency()), EconomyResponse.ResponseType.SUCCESS, "Bid placed successfully");
             }
         };
@@ -270,6 +272,7 @@ public class AuctionManager implements Listener, VaultAuctionAPI {
 
             // Return item to seller exactly once
             giveOrDropItem(removedListing.sellerUuid(), removedListing.item());
+            fireAuctionEvent(auctionId, seller.getUniqueId(), removedListing.currentBid(), removedListing.currency(), net.milkbowl.vault.economy.events.VaultAuctionEvent.Action.CANCELLED);
 
             return new EconomyResponse(0, 0, EconomyResponse.ResponseType.SUCCESS, "Auction cancelled and item returned");
         };
@@ -399,6 +402,17 @@ public class AuctionManager implements Listener, VaultAuctionAPI {
     @FunctionalInterface
     public interface TriFunction<A, B, C, R> {
         R apply(A a, B b, C c);
+    }
+
+    private void fireAuctionEvent(String auctionId, UUID actorUuid, double amount, String currency,
+                                  net.milkbowl.vault.economy.events.VaultAuctionEvent.Action action) {
+        try {
+            if (org.bukkit.Bukkit.getServer() != null && org.bukkit.Bukkit.getPluginManager() != null) {
+                org.bukkit.Bukkit.getPluginManager().callEvent(
+                        new net.milkbowl.vault.economy.events.VaultAuctionEvent(auctionId, actorUuid, amount, currency, action));
+            }
+        } catch (Throwable ignored) {
+        }
     }
 }
 

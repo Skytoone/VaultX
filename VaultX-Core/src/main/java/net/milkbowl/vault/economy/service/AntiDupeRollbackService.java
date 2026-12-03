@@ -326,6 +326,15 @@ public class AntiDupeRollbackService implements VaultRollbackAPI {
                 : String.format(Locale.US, "Applied %d rollback adjustment(s) across %d player(s) (%d transactions reverted).",
                         adjustments.size(), affectedPlayers.size(), totalTxs);
 
+        try {
+            if (org.bukkit.Bukkit.getServer() != null && org.bukkit.Bukkit.getPluginManager() != null) {
+                org.bukkit.Bukkit.getPluginManager().callEvent(
+                        new net.milkbowl.vault.economy.events.VaultRollbackEvent(
+                                originUuid, dryRun, includeChain, totalTxs, affectedPlayers.size(), summary));
+            }
+        } catch (Throwable ignored) {
+        }
+
         return new RollbackResult(
                 originUuid,
                 since,

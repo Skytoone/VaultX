@@ -265,19 +265,37 @@ public class TransactionExecutorService {
         });
     }
 
+    private static final StackWalker CALLER_WALKER =
+            StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
+
     private String findCallerPlugin() {
-        if (!debugTransactions) return "VaultX";
         try {
-            StackTraceElement[] stack = Thread.currentThread().getStackTrace();
-            for (int i = 2; i < stack.length; i++) {
-                String className = stack[i].getClassName();
-                if (!className.startsWith("net.milkbowl.vault.economy") && !className.startsWith("java.lang")) {
-                    int idx = className.indexOf('.', className.indexOf('.') + 1);
-                    if (idx > 0) return className.substring(0, idx);
-                    return className;
-                }
-            }
-        } catch (Exception ignored) {}
-        return "Unknown";
+            return CALLER_WALKER.walk(frames -> frames
+                    .map(StackWalker.StackFrame::getDeclaringClass)
+                    .filter(cls -> {
+                        String name = cls.getName();
+                        return !name.startsWith("net.milkbowl.vault.")
+                                && !name.startsWith("fr.skynex.vaultx.")
+                                && !name.startsWith("java.")
+                                && !name.startsWith("jdk.")
+                                && !name.startsWith("sun.");
+                    })
+                    .findFirst()
+                    .map(cls -> {
+                        try {
+                            if (Bukkit.getServer() != null) {
+                                return org.bukkit.plugin.java.JavaPlugin.getProvidingPlugin(cls).getName();
+                            }
+                        } catch (Throwable ignored) {
+                        }
+                        String className = cls.getName();
+                        int firstDot = className.indexOf('.');
+                        int secondDot = firstDot > 0 ? className.indexOf('.', firstDot + 1) : -1;
+                        return secondDot > 0 ? className.substring(0, secondDot) : className;
+                    })
+                    .orElse("VaultX"));
+        } catch (Throwable ignored) {
+            return "VaultX";
+        }
     }
 }

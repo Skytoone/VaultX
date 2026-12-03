@@ -89,6 +89,7 @@ public class StakingManager implements VaultStakingAPI {
                     failover.saveStake(deposit);
                 }
                 double currentBal = getBalFunc != null ? getBalFunc.apply(player, curr) : 0.0;
+                fireStakingEvent(player.getUniqueId(), stakeId, amount, curr, net.milkbowl.vault.economy.events.VaultStakingEvent.Action.STAKED);
                 future.complete(new EconomyResponse(amount, currentBal, EconomyResponse.ResponseType.SUCCESS, "Staked " + amount + " " + curr));
             } catch (Exception e) {
                 future.complete(new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, e.getMessage()));
@@ -155,6 +156,7 @@ public class StakingManager implements VaultStakingAPI {
                         } else if (failover != null) {
                             failover.saveStake(updated);
                         }
+                        fireStakingEvent(player.getUniqueId(), depositId, totalPayout, deposit.currency(), net.milkbowl.vault.economy.events.VaultStakingEvent.Action.REWARD_CLAIMED);
                     }
                     future.complete(res);
                 } catch (Exception e) {
@@ -222,5 +224,16 @@ public class StakingManager implements VaultStakingAPI {
     @Override
     public CompletableFuture<List<VaultStakingAPI.StakeDeposit>> getActiveStakesAsync(OfflinePlayer player) {
         return getActiveStakesAsync(player, null);
+    }
+
+    private void fireStakingEvent(UUID playerUuid, String stakeId, double amount, String currency,
+                                  net.milkbowl.vault.economy.events.VaultStakingEvent.Action action) {
+        try {
+            if (org.bukkit.Bukkit.getServer() != null && org.bukkit.Bukkit.getPluginManager() != null) {
+                org.bukkit.Bukkit.getPluginManager().callEvent(
+                        new net.milkbowl.vault.economy.events.VaultStakingEvent(playerUuid, stakeId, amount, currency, action));
+            }
+        } catch (Throwable ignored) {
+        }
     }
 }
