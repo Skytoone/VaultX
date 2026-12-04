@@ -880,6 +880,10 @@ command /mycurrencies:
 | `/crypto` | Manage digital tokens & crypto wallets | `vault.command.crypto` | None |
 | `/staking` | Stake currencies for time-locked interest | `vault.command.staking` | None |
 | `/credit` | View credit score & overdraft limit | `vault.command.credit` | None |
+| `/invoice <player> <amount> [currency]` | Send clickable player-to-player invoices | `vault.command.invoice` | `/request`, `/bill` |
+| `/lottery [info\|buy\|draw]` | Enter the anti-inflation server lottery | `vault.command.lottery` | `/jackpot` |
+| `/orderbook [list\|sell\|fill\|cancel]` | Trade currencies P2P with escrow protection | `vault.command.exchange` | `/p2pexchange`, `/exchangemarket` |
+| `/gift <amount> [currency] [player]` | Create nominative or open physical gift packets | `vault.command.gift` | `/cadeau` |
 
 **Additional Permissions:** `vault.command.exchange` (use `/vx exchange`), `vault.firewall.bypass` (bypass transaction firewall checks), `vault.admin.rollback` (execute anti-dupe money-flow rollbacks).
 

@@ -549,6 +549,32 @@ commands:
     permission: "vault.command.discord"
     aliases:
       - "linkdiscord"
+  invoice:
+    enabled: true
+    name: "invoice"
+    permission: "vault.command.invoice"
+    aliases:
+      - "request"
+      - "bill"
+  lottery:
+    enabled: true
+    name: "lottery"
+    permission: "vault.command.lottery"
+    aliases:
+      - "jackpot"
+  orderbook:
+    enabled: true
+    name: "orderbook"
+    permission: "vault.command.exchange"
+    aliases:
+      - "p2pexchange"
+      - "exchangemarket"
+  gift:
+    enabled: true
+    name: "gift"
+    permission: "vault.command.gift"
+    aliases:
+      - "cadeau"
 
 # Discord Bot & Webhooks Configuration
 discord:
