@@ -24,13 +24,13 @@ jobs:
           cache: 'maven'
 
       - name: Build & run unit tests
-        run: mvn -B clean test package
+        run: mvn -B clean package
 
       - name: Upload VaultX plugin JAR
         uses: actions/upload-artifact@v4
         with:
           name: VaultX-Plugin
-          path: target/VaultX-*.jar
+          path: VaultX-Core/target/VaultX.jar
 
       - name: Upload VaultX-API JAR
         uses: actions/upload-artifact@v4

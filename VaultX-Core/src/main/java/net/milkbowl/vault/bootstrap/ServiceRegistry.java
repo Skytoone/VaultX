@@ -59,6 +59,10 @@ public class ServiceRegistry {
     private net.milkbowl.vault.economy.CreditManager creditManager;
     private net.milkbowl.vault.economy.CorporationManager corporationManager;
     private net.milkbowl.vault.economy.service.AdvancedBankingService advancedBankingService;
+    private net.milkbowl.vault.economy.InvoiceManager invoiceManager;
+    private net.milkbowl.vault.economy.LotteryManager lotteryManager;
+    private net.milkbowl.vault.economy.CurrencyOrderBookManager currencyOrderBookManager;
+    private net.milkbowl.vault.economy.GiftManager giftManager;
     private java.util.concurrent.ExecutorService sharedAsyncExecutor;
 
     private final List<OptimizedEconomy> wrappedEconomies = new java.util.concurrent.CopyOnWriteArrayList<>();
@@ -66,6 +70,18 @@ public class ServiceRegistry {
     public TransactionFirewall getFirewall() {
         return firewall;
     }
+
+    public net.milkbowl.vault.economy.InvoiceManager getInvoiceManager() { return invoiceManager; }
+    public void setInvoiceManager(net.milkbowl.vault.economy.InvoiceManager invoiceManager) { this.invoiceManager = invoiceManager; }
+
+    public net.milkbowl.vault.economy.LotteryManager getLotteryManager() { return lotteryManager; }
+    public void setLotteryManager(net.milkbowl.vault.economy.LotteryManager lotteryManager) { this.lotteryManager = lotteryManager; }
+
+    public net.milkbowl.vault.economy.CurrencyOrderBookManager getCurrencyOrderBookManager() { return currencyOrderBookManager; }
+    public void setCurrencyOrderBookManager(net.milkbowl.vault.economy.CurrencyOrderBookManager currencyOrderBookManager) { this.currencyOrderBookManager = currencyOrderBookManager; }
+
+    public net.milkbowl.vault.economy.GiftManager getGiftManager() { return giftManager; }
+    public void setGiftManager(net.milkbowl.vault.economy.GiftManager giftManager) { this.giftManager = giftManager; }
 
     public void setFirewall(TransactionFirewall firewall) {
         this.firewall = firewall;

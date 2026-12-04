@@ -27,6 +27,17 @@ modules:
   enterprise: true
   gui: true
   towny-hooks: true
+  invoices: true
+  lottery: true
+  orderbook: true
+  gifts: true
+
+lottery:
+  ticket-price: 100.0
+  currency: "default"
+  tax-burn-percent: 10.0
+  max-tickets-per-player: 25
+  draw-interval-minutes: 30
 
 economy:
   # Enable high-performance in-memory cache (O(1))
@@ -40,6 +51,9 @@ economy:
   
   # Display logs of each transaction (useful for debugging)
   debug-transactions: false
+
+  # Display a financial summary shortly after player login
+  login-summary: true
 
 # =======================================================
 # Dynamic Pricing API & Inflation Engine

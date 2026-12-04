@@ -20,7 +20,7 @@ public class CommandRegistrationManager {
             "money", "pay", "baltop", "bank", "loan",
             "mailbox", "escrow", "stocks", "exchange", "eco", "check",
             "payday", "transactions", "subscribe", "dynamicpricing",
-            "blackmarket", "discord"
+            "blackmarket", "discord", "invoice", "lottery", "orderbook", "gift"
     };
 
     private static final java.util.Set<String> ESSENTIALS_CONFLICTING_COMMANDS = java.util.Set.of(
@@ -41,6 +41,10 @@ public class CommandRegistrationManager {
             case "dynamicpricing" -> "dynamic-pricing";
             case "blackmarket" -> "blackmarket";
             case "discord" -> "discord";
+            case "invoice" -> "invoices";
+            case "lottery" -> "lottery";
+            case "orderbook" -> "orderbook";
+            case "gift" -> "gifts";
             default -> null;
         };
     }

@@ -252,6 +252,9 @@ public class Vault extends JavaPlugin {
     @Override
     public void onDisable() {
         org.bukkit.event.HandlerList.unregisterAll(this);
+        if (serviceRegistry != null && serviceRegistry.getLotteryManager() != null) {
+            serviceRegistry.getLotteryManager().close();
+        }
         serviceRegistry.shutdownAll(this);
         dynamicTaxCache.clear();
         messages = null;
@@ -329,6 +332,22 @@ public class Vault extends JavaPlugin {
             serviceRegistry.setAdvancedBankingService(
                     new net.milkbowl.vault.economy.service.AdvancedBankingService(this, serviceRegistry.getSharedAsyncExecutor()));
         }
+        if (isModuleEnabled("invoices")) {
+            serviceRegistry.setInvoiceManager(new net.milkbowl.vault.economy.InvoiceManager(this));
+        }
+        if (isModuleEnabled("lottery")) {
+            serviceRegistry.setLotteryManager(new net.milkbowl.vault.economy.LotteryManager(this));
+        }
+        if (isModuleEnabled("orderbook")) {
+            serviceRegistry.setCurrencyOrderBookManager(new net.milkbowl.vault.economy.CurrencyOrderBookManager(this));
+        }
+        if (isModuleEnabled("gifts")) {
+            var giftManager = new net.milkbowl.vault.economy.GiftManager(this);
+            serviceRegistry.setGiftManager(giftManager);
+            getServer().getPluginManager().registerEvents(giftManager, this);
+        }
+        getServer().getPluginManager().registerEvents(
+                new net.milkbowl.vault.listener.LoginSummaryListener(this, serviceRegistry), this);
 
         // Schedule Hourly Analytics Aggregation Task
         net.milkbowl.vault.util.FoliaScheduler.runTimerAsync(this, () -> {
@@ -394,6 +413,9 @@ public class Vault extends JavaPlugin {
 
         // Register Modern VaultX APIs in Bukkit ServicesManager (after economy interceptor & firewall are initialized)
         bootstrap.registerServices(serviceRegistry);
+        if (serviceRegistry.getLotteryManager() != null && getPrimaryEconomy() != null) {
+            serviceRegistry.getLotteryManager().startScheduler(getPrimaryEconomy());
+        }
         if (serviceRegistry.getEscrowManager() != null) {
             getServer().getServicesManager().register(net.milkbowl.vault.economy.VaultEscrowAPI.class,
                     serviceRegistry.getEscrowManager(), this, org.bukkit.plugin.ServicePriority.Highest);

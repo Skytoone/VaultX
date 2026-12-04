@@ -116,6 +116,14 @@ public class VaultXCommand implements CommandExecutor, TabCompleter {
         registerSubCommand(new net.milkbowl.vault.command.subcommands.ReportSubCommand(this));
         if (net.milkbowl.vault.Vault.isModuleEnabled("gui"))
             registerSubCommand(new net.milkbowl.vault.command.subcommands.MenuSubCommand(this));
+        if (net.milkbowl.vault.Vault.isModuleEnabled("invoices"))
+            registerSubCommand(new net.milkbowl.vault.command.subcommands.InvoiceSubCommand(this));
+        if (net.milkbowl.vault.Vault.isModuleEnabled("lottery"))
+            registerSubCommand(new net.milkbowl.vault.command.subcommands.LotterySubCommand(this));
+        if (net.milkbowl.vault.Vault.isModuleEnabled("orderbook"))
+            registerSubCommand(new net.milkbowl.vault.command.subcommands.OrderBookSubCommand(this));
+        if (net.milkbowl.vault.Vault.isModuleEnabled("gifts"))
+            registerSubCommand(new net.milkbowl.vault.command.subcommands.GiftSubCommand(this));
     }
 
     private final ThreadLocal<String> currentLabel = new ThreadLocal<>();

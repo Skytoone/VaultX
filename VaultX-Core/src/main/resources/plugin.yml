@@ -94,6 +94,15 @@ permissions:
   vault.command.discord:
     description: Allows linking account to Discord
     default: true
+  vault.command.invoice:
+    description: Allows sending and paying player-to-player invoices
+    default: true
+  vault.command.lottery:
+    description: Allows entering the anti-inflation server lottery
+    default: true
+  vault.command.gift:
+    description: Allows creating physical nominative or open gift packets
+    default: true
   vault.firewall.bypass:
     description: Allows bypassing the security firewall checks
     default: op
