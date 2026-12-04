@@ -329,6 +329,7 @@ public class AuctionManager implements Listener, VaultAuctionAPI {
                     }
                     // Deliver item to winning bidder
                     giveOrDropItem(listing.highestBidderUuid(), listing.item());
+                    fireAuctionEvent(auctionId, listing.highestBidderUuid(), listing.currentBid(), listing.currency(), net.milkbowl.vault.economy.events.VaultAuctionEvent.Action.WON);
                 } else {
                     if (net.milkbowl.vault.Vault.getMailboxManager() != null) {
                         net.milkbowl.vault.Vault.getMailboxManager().sendOfflineMail(
