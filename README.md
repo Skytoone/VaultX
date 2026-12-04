@@ -100,6 +100,7 @@ public class EconomyExample {
 ### 2. Listening to VaultX Events
 
 ```java
+import net.milkbowl.vault.economy.events.VaultBankTransactionEvent;
 import net.milkbowl.vault.economy.events.VaultTransactionEvent;
 import net.milkbowl.vault.economy.events.VaultInflationUpdateEvent;
 import org.bukkit.event.EventHandler;
@@ -137,6 +138,7 @@ public class EconomyEventListener implements Listener {
 ```java
 import fr.skynex.vaultx.util.VaultXHook;
 import org.bukkit.entity.Player;
+import java.util.UUID;
 
 public class QuickHookExample {
 
@@ -197,9 +199,9 @@ VaultXHook.getStandingOrderAPI().ifPresent(api ->
 );
 ```
 
-### 5. Dynamic Programmatic Currency Registration (`VaultCurrencyRegistry`)
+### 5. Dynamic Currency Registration & Inspection (`VaultCurrencyRegistry`)
 
-Register new custom currencies dynamically via code without editing `config.yml`:
+Register new native currencies or custom currency providers dynamically via code without editing `config.yml`:
 
 ```java
 import fr.skynex.vaultx.util.VaultXHook;
@@ -208,17 +210,19 @@ public class CustomCurrencyRegistration {
 
     public void registerMyCurrency() {
         VaultXHook.getCurrencyRegistry().ifPresent(registry -> {
-            // Register a custom currency "crystals" with symbol "🔮", starting balance 100.0, exchange rate 2.5
-            boolean success = registry.registerCurrency("crystals", "🔮", 100.0, 2.5);
-            if (success) {
-                System.out.println("Crystals currency registered successfully via code!");
+            // Register a native currency "crystals" with symbol "🔮", starting balance 100.0, exchange rate 2.5
+            if (registry.registerCurrency("crystals", "🔮", 100.0, 2.5)) {
+                System.out.println("Crystals registered! Info: " + registry.getCurrencyInfo("crystals"));
             }
+
+            // Or register a custom CustomCurrencyProvider implementation
+            registry.registerCurrency("crypto", new MyCryptoProvider());
         });
     }
 }
 ```
 
-### 5. Leaderboard & Top Balances API
+### 6. Leaderboard & Top Balances API (`VaultLeaderboardAPI`)
 
 ```java
 import fr.skynex.vaultx.util.VaultXHook;
@@ -237,7 +241,7 @@ public class LeaderboardExample {
 }
 ```
 
-### 5. Atomic Batch Transactions with Automatic Rollback
+### 7. Atomic Batch Transactions with Automatic Rollback (`VaultBatchTransactionAPI`)
 
 ```java
 import net.milkbowl.vault.economy.VaultBatchTransactionAPI.BatchOperation;
@@ -265,7 +269,7 @@ public class TradeSystem {
 }
 ```
 
-### 6. Cancelling Transactions (`VaultPreTransactionEvent`)
+### 8. Cancelling Transactions (`VaultPreTransactionEvent`)
 
 ```java
 import net.milkbowl.vault.economy.events.VaultPreTransactionEvent;
@@ -284,7 +288,7 @@ public class CombatLoggerProtection implements Listener {
 }
 ```
 
-### 7. Anti-Duplication Thread-Safe Lock (`VaultLockAPI`)
+### 9. Anti-Duplication Thread-Safe Lock (`VaultLockAPI`)
 
 ```java
 import fr.skynex.vaultx.util.VaultXHook;
@@ -308,10 +312,11 @@ public class CasinoGame {
 }
 ```
 
-### 8. Unit Testing Without Spigot Server (`VaultXTestKit`)
+### 10. Unit Testing Without Spigot Server (`VaultXTestKit`)
 
 ```java
 import net.milkbowl.vault.economy.MultiCurrencyEconomy;
+import net.milkbowl.vault.economy.VaultAsyncEconomy;
 import fr.skynex.vaultx.util.VaultXTestKit;
 import org.junit.jupiter.api.Test;
 
@@ -319,31 +324,38 @@ public class PluginUnitTest {
 
     @Test
     public void testShopPurchase() {
-        // Mock economy with $1000 starting balance
+        // Mock economy with $1000 starting balance (supports players, multi-currency & banks)
         MultiCurrencyEconomy mockEcon = VaultXTestKit.createMockEconomy(1000.0);
-        
-        // Run tests directly in JUnit without launching Spigot!
+        VaultAsyncEconomy mockAsync = VaultXTestKit.createMockAsyncEconomy(mockEcon);
+
         mockEcon.withdrawPlayer("PlayerName", 50.0);
+        mockAsync.depositCurrencyPlayerAsync("PlayerName", "gems", 25.0).join();
     }
 }
 ```
 
-### 9. Real-Time Currency Exchange API (`CurrencyExchangeAPI`)
+### 11. Real-Time Currency Exchange API (`CurrencyExchangeAPI`)
 
 ```java
 import fr.skynex.vaultx.util.VaultXHook;
+import org.bukkit.entity.Player;
 
 public class ForexSystem {
 
-    public double convertGemsToDollars(double gemsAmount) {
-        return VaultXHook.getExchangeAPI()
-            .map(api -> api.convert("gems", "dollars", gemsAmount))
-            .orElse(gemsAmount);
+    public void convertGemsToDollars(Player player, double gemsAmount) {
+        VaultXHook.getExchangeAPI().ifPresent(api -> {
+            double preview = api.convert("gems", "dollars", gemsAmount);
+            api.exchangeAsync(player, "gems", "dollars", gemsAmount).thenAccept(res -> {
+                if (res.success()) {
+                    player.sendMessage("Converted " + gemsAmount + " gems into " + res.receivedAmount() + " (est. " + preview + ")");
+                }
+            });
+        });
     }
 }
 ```
 
-### 10. Recurring Subscriptions & Taxes (`VaultSubscriptionAPI`)
+### 12. Recurring Subscriptions & Taxes (`VaultSubscriptionAPI`)
 
 ```java
 import fr.skynex.vaultx.util.VaultXHook;
@@ -360,7 +372,7 @@ public class TownyTaxSystem {
 }
 ```
 
-### 11. Offline Player Payouts (`VaultMailboxAPI`)
+### 13. Offline Player Payouts (`VaultMailboxAPI`)
 
 ```java
 import fr.skynex.vaultx.util.VaultXHook;
@@ -376,7 +388,7 @@ public class AuctionHousePayout {
 }
 ```
 
-### 12. Payout Boosters & Event Multipliers (`VaultBoosterAPI`)
+### 14. Payout Boosters & Event Multipliers (`VaultBoosterAPI`)
 
 ```java
 import fr.skynex.vaultx.util.VaultXHook;
@@ -392,7 +404,7 @@ public class EventManager {
 }
 ```
 
-### 13. Economy Server-Wide Analytics (`VaultAnalyticsAPI`)
+### 15. Economy Server-Wide Analytics (`VaultAnalyticsAPI`)
 
 ```java
 import fr.skynex.vaultx.util.VaultXHook;
@@ -409,22 +421,7 @@ public class AdminStats {
 }
 ```
 
-### 14. Custom Currency Registration (`VaultCurrencyRegistry`)
-
-```java
-import fr.skynex.vaultx.util.VaultXHook;
-
-public class CustomAddon {
-
-    public void registerCryptoCurrency() {
-        VaultXHook.getCurrencyRegistry().ifPresent(registry -> {
-            registry.registerCurrency("crypto", new MyCryptoProvider());
-        });
-    }
-}
-```
-
-### 15. Transaction History Audit (`VaultAuditAPI`)
+### 16. Transaction History Audit (`VaultAuditAPI`)
 
 ```java
 import fr.skynex.vaultx.util.VaultXHook;
@@ -442,7 +439,7 @@ public class SecurityAudit {
 }
 ```
 
-### 16. Escrow Transactions API (`VaultEscrowAPI`)
+### 17. Escrow Transactions API (`VaultEscrowAPI`)
 
 ```java
 import fr.skynex.vaultx.util.VaultXHook;
@@ -462,7 +459,7 @@ public class EscrowTradeExample {
 }
 ```
 
-### 17. Security Firewall & Account Freeze API (`VaultFirewallAPI`)
+### 18. Security Firewall & Account Freeze API (`VaultFirewallAPI`)
 
 ```java
 import fr.skynex.vaultx.util.VaultXHook;
@@ -480,7 +477,7 @@ public class AntiCheatProtection {
 }
 ```
 
-### 18. Black Market & Dirty Money API (`VaultBlackMarketAPI`)
+### 19. Black Market & Dirty Money API (`VaultBlackMarketAPI`)
 
 ```java
 import fr.skynex.vaultx.util.VaultXHook;
@@ -496,7 +493,7 @@ public class IllegalQuests {
 }
 ```
 
-### 19. Real-Time Stock Market & Commodities API (`VaultStockAPI`)
+### 20. Real-Time Stock Market & Commodities API (`VaultStockAPI`)
 
 ```java
 import fr.skynex.vaultx.util.VaultXHook;
@@ -517,7 +514,7 @@ public class InvestmentBroker {
 }
 ```
 
-### 20. Physical Bank Checks & Vouchers API (`VaultCheckAPI`)
+### 21. Physical Bank Checks & Vouchers API (`VaultCheckAPI`)
 
 ```java
 import fr.skynex.vaultx.util.VaultXHook;
@@ -536,7 +533,7 @@ public class BankerNPC {
 }
 ```
 
-### 21. Loans, Credit Scores & Repayment API (`VaultLoanAPI`)
+### 22. Loans, Credit Scores & Repayment API (`VaultLoanAPI`)
 
 ```java
 import fr.skynex.vaultx.util.VaultXHook;
@@ -557,7 +554,7 @@ public class LoanManager {
 }
 ```
 
-### 22. Economy Inflation & Tax Control API (`VaultInflationAPI`)
+### 23. Economy Inflation & Tax Control API (`VaultInflationAPI`)
 
 ```java
 import fr.skynex.vaultx.util.VaultXHook;
@@ -573,7 +570,7 @@ public class EconomyGovernor {
 }
 ```
 
-### 23. Financial Milestones & Achievements API (`VaultMilestoneAPI`)
+### 24. Financial Milestones & Achievements API (`VaultMilestoneAPI`)
 
 ```java
 import fr.skynex.vaultx.util.VaultXHook;
@@ -589,7 +586,7 @@ public class MilestoneSystem {
 }
 ```
 
-### 24. Digital Tokens & Crypto Wallets API (`VaultCryptoAPI`)
+### 25. Digital Tokens & Crypto Wallets API (`VaultCryptoAPI`)
 
 ```java
 import fr.skynex.vaultx.util.VaultXHook;
@@ -607,7 +604,7 @@ public class CryptoMiner {
 }
 ```
 
-### 25. Atomic Snapshots & 1-Click Rollback API (`VaultSnapshotAPI`)
+### 26. Atomic Snapshots & 1-Click Rollback API (`VaultSnapshotAPI`)
 
 Take point-in-time economy snapshots and perform 1-click server-wide or per-player economy rollbacks following dupe exploits:
 
@@ -635,6 +632,184 @@ public class DupeProtectionManager {
 }
 ```
 
+### 27. Fluent Transaction Builder (`VaultTransactionBuilder`)
+
+```java
+import fr.skynex.vaultx.builder.VaultTransactionBuilder;
+import org.bukkit.entity.Player;
+
+public class FluentTransferExample {
+
+    public void payWithTax(Player sender, Player receiver, double amount) {
+        VaultTransactionBuilder.create()
+            .from(sender)
+            .to(receiver)
+            .currency("gems")
+            .amount(amount)
+            .applyTax(true)
+            .reason("Marketplace purchase")
+            .executeAsync()
+            .thenAccept(res -> {
+                if (res.transactionSuccess()) {
+                    sender.sendMessage("Sent! New balance: " + res.balance);
+                }
+            });
+    }
+}
+```
+
+### 28. Rich Currency Formatting (`VaultFormatAPI`)
+
+```java
+import fr.skynex.vaultx.util.VaultXHook;
+import java.util.Locale;
+
+public class FormattingExample {
+
+    public String formatGems(double amount) {
+        return VaultXHook.getFormatAPI()
+            .map(api -> api.formatCurrency("gems", amount, Locale.FRANCE))
+            .orElse(String.valueOf(amount));
+    }
+}
+```
+
+### 29. Live Auctions API (`VaultAuctionAPI`)
+
+```java
+import fr.skynex.vaultx.util.VaultXHook;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
+
+public class AuctionHouseExample {
+
+    public void createAndBid(Player seller, Player bidder, ItemStack item) {
+        VaultXHook.getAuctionAPI().ifPresent(api -> {
+            api.createAuctionAsync(seller, item, "dollars", 500.0, 60)
+                .thenAccept(listing -> api.placeBidAsync(bidder, listing.auctionId(), 650.0));
+        });
+    }
+}
+```
+
+### 30. High-Yield Staking API (`VaultStakingAPI`)
+
+```java
+import fr.skynex.vaultx.util.VaultXHook;
+import org.bukkit.entity.Player;
+
+public class StakingExample {
+
+    public void stakeGems(Player player) {
+        VaultXHook.getStakingAPI().ifPresent(api -> {
+            api.createStakeAsync(player, "gems", 1000.0, 7);
+        });
+    }
+}
+```
+
+### 31. Regional & Territorial Tax Rules (`VaultTaxAPI`)
+
+```java
+import fr.skynex.vaultx.util.VaultXHook;
+import net.milkbowl.vault.economy.VaultTaxAPI.TaxRule;
+
+public class RegionalTaxExample {
+
+    public void addSpawnMarketTax() {
+        VaultXHook.getTaxAPI().ifPresent(api -> {
+            api.registerTaxRuleAsync(new TaxRule("spawn_tax", "spawn", "dollars", 5.0, 0.0, true, true));
+        });
+    }
+}
+```
+
+### 32. Credit Lines & Overdraft API (`VaultCreditAPI`)
+
+```java
+import fr.skynex.vaultx.util.VaultXHook;
+import org.bukkit.entity.Player;
+
+public class CreditLineExample {
+
+    public void grantOverdraft(Player player) {
+        VaultXHook.getCreditAPI().ifPresent(api -> {
+            api.setOverdraftLimitAsync(player, "dollars", 2500.0);
+        });
+    }
+}
+```
+
+### 33. AMM Liquidity Pools & Swaps (`VaultAMMExchangeAPI`)
+
+```java
+import fr.skynex.vaultx.util.VaultXHook;
+import org.bukkit.entity.Player;
+
+public class AMMSwapExample {
+
+    public void swapCurrency(Player player, String poolId) {
+        VaultXHook.getAMMExchangeAPI().ifPresent(api -> {
+            api.executeSwapAsync(poolId, player, "dollars", 1000.0, 45.0)
+                .thenAccept(res -> {
+                    if (res.success) player.sendMessage("Received: " + res.amountReceived);
+                });
+        });
+    }
+}
+```
+
+### 34. Cashback & Loyalty Tiers (`VaultCashbackLoyaltyAPI`)
+
+```java
+import fr.skynex.vaultx.util.VaultXHook;
+import org.bukkit.entity.Player;
+
+public class LoyaltyExample {
+
+    public void rewardPurchase(Player player, double spent) {
+        VaultXHook.getCashbackLoyaltyAPI().ifPresent(api -> {
+            api.processPurchaseCashbackAsync(player, spent, "dollars", "tokens");
+        });
+    }
+}
+```
+
+### 35. Anti-Dupe Money Flow Tracing & Rollback (`VaultRollbackAPI`)
+
+```java
+import fr.skynex.vaultx.util.VaultXHook;
+import java.util.UUID;
+
+public class AntiDupeTraceExample {
+
+    public void traceAndFreeze(UUID suspectUuid) {
+        VaultXHook.getRollbackAPI().ifPresent(api -> {
+            // Trace outgoing transfers over the last 30 minutes up to 4 hops and freeze tainted accounts
+            api.traceMoneyFlowAsync(suspectUuid, 1_800_000L, 4, true).thenAccept(trace -> {
+                System.out.println("Tainted accounts frozen: " + trace.frozenCount());
+            });
+        });
+    }
+}
+```
+
+### 36. Player Corporations & Payrolls (`VaultCorporationAPI`)
+
+```java
+import fr.skynex.vaultx.util.VaultXHook;
+import java.util.UUID;
+
+public class CorporationExample {
+
+    public void foundCompany(UUID ceoUuid) {
+        VaultXHook.getCorporationAPI().ifPresent(api -> {
+            api.createCorporationAsync(ceoUuid, "SkyNex Industries", "dollars");
+        });
+    }
+}
+```
+
 ---
 
 ## 🔌 PlaceholderAPI Placeholders
@@ -644,6 +819,7 @@ VaultX automatically registers official Placeholders when `PlaceholderAPI` is in
 | Placeholder | Description | Example Output |
 | :--- | :--- | :--- |
 | `%vaultx_balance%` | Default currency balance | `1500.50` |
+| `%vaultx_balance_formatted%` | Formatted default currency balance | `$1,500.50` |
 | `%vaultx_balance_<currency>%` | Custom currency balance | `50.00` |
 | `%vaultx_balance_formatted_<currency>%` | Formatted balance with symbol | `1,500.50 💎` |
 | `%vaultx_symbol_<currency>%` | Configured currency symbol | `💎`, `🪙`, `$` |
@@ -653,6 +829,23 @@ VaultX automatically registers official Placeholders when `PlaceholderAPI` is in
 | `%vaultx_dirty_money%` | Player dirty money balance | `250.00` |
 | `%vaultx_stock_price_<commodity>%` | Real-time stock market price | `105.40` |
 
+> **Tip:** All placeholders also accept the optional `eco_` prefix (e.g., `%vaultx_eco_balance%`).
+
+---
+
+## 📜 Skript Integration
+
+When `Skript` is installed, VaultX automatically registers native multi-currency expressions (supporting `set`, `add`, `remove`, and `reset`):
+
+```applescript
+command /mycurrencies:
+    trigger:
+        send "Gems: %the gems balance of player%"
+        send "Tokens: %player's tokens balance%"
+        add 50 to player's gems balance
+        remove 10 from the tokens balance of player
+```
+
 
 ---
 
@@ -661,6 +854,8 @@ VaultX automatically registers official Placeholders when `PlaceholderAPI` is in
 | Command | Description | Permission | Default Aliases |
 | :--- | :--- | :--- | :--- |
 | `/vaultx` | Main plugin command & admin controls | `vault.use` | `/vx` |
+| `/vault-info` | Displays Vault & provider information | `vault.admin` | None |
+| `/vault-convert` | Converts data from one economy provider to another | `vault.admin` | None |
 | `/vaultx admin snapshot <create\|list\|rollback\|delete>` | Atomic snapshots & 1-click economy rollbacks | `vault.admin` | `/vx admin snapshot` |
 | `/vaultx admin export <transactions\|audits> [player\|all] [csv\|json]` | Export transaction/security logs to CSV or JSON | `vault.admin` | `/vx admin export` |
 | `/vaultx migrate <sqlite-to-mysql\|sqlite-to-postgres\|essentials\|playerpoints>` | Built-in economy & database migration assistant | `vault.admin` | `/vx import` |
@@ -681,6 +876,12 @@ VaultX automatically registers official Placeholders when `PlaceholderAPI` is in
 | `/dynamicpricing` | View dynamic price scaling & inflation | `vault.admin` | `/dp`, `/dynamic` |
 | `/blackmarket` | Launder dirty money at the Black Market | `vault.command.blackmarket` | `/launder`, `/marchenoir` |
 | `/discord` | Link your Minecraft account to Discord | `vault.command.discord` | `/linkdiscord` |
+| `/auction` | Create, bid on, and browse live auctions | `vault.command.auction` | None |
+| `/crypto` | Manage digital tokens & crypto wallets | `vault.command.crypto` | None |
+| `/staking` | Stake currencies for time-locked interest | `vault.command.staking` | None |
+| `/credit` | View credit score & overdraft limit | `vault.command.credit` | None |
+
+**Additional Permissions:** `vault.command.exchange` (use `/vx exchange`), `vault.firewall.bypass` (bypass transaction firewall checks), `vault.admin.rollback` (execute anti-dupe money-flow rollbacks).
 
 ---
 
