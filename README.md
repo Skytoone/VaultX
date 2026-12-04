@@ -161,6 +161,19 @@ public class QuickHookExample {
 }
 ```
 
+### 🔄 Quick Migration: Vault 1.7 → VaultX
+
+| Use Case | Vault 1.7 | VaultX Modern API |
+| :--- | :--- | :--- |
+| Check VaultX availability | `getRegistration(Economy.class)` | `VaultXHook.isVaultXPresent()` |
+| Multi-currency & atomic transfer | Manual `withdraw` + `deposit` | `econ.transferCurrency(from, to, currency, amount, reason)` |
+| Exact balance set | Manual delta calculation | `econ.setCurrencyBalance(player, currency, target)` |
+| Non-blocking Virtual Threads | Custom `BukkitScheduler` | `VaultXHook.getAsyncEconomy()` (`UUID` & `OfflinePlayer` overloads) |
+| `BigDecimal` & `UUID`-first | Not supported | `VaultXHook.getVaultUnlockedEconomy()` |
+| Currency exchange | Not supported | `VaultXHook.getExchangeAPI()` (`exchange` / `exchangeAsync`) |
+| Unit testing without server | Custom mocks | `VaultXTestKit.createMockEconomy(...)`, `createMockAsyncEconomy(...)`, `createMockFormatAPI()` |
+| Domain events | `Economy` only | `VaultPreTransactionEvent`, `VaultTransactionEvent` (`DEPOSIT`, `WITHDRAW`, `TRANSFER`, `SET`), `VaultCurrencyRegisterEvent`, `VaultCheckEvent`, `VaultAuctionEvent`, `VaultStakingEvent`, `VaultRollbackEvent` |
+
 ### 4. Enterprise Multi-Sig, Smart Contracts & Standing Orders
 
 ```java

@@ -11,6 +11,8 @@ public final class VaultXHook {
 
     private VaultXHook() {}
 
+    public static boolean isVaultXPresent() { return fr.skynex.vaultx.util.VaultXHook.isVaultXPresent(); }
+    public static String getDefaultCurrency() { return fr.skynex.vaultx.util.VaultXHook.getDefaultCurrency(); }
     public static Optional<Economy> getEconomy() { return fr.skynex.vaultx.util.VaultXHook.getEconomy(); }
     public static Optional<MultiCurrencyEconomy> getMultiCurrencyEconomy() { return fr.skynex.vaultx.util.VaultXHook.getMultiCurrencyEconomy(); }
     public static Optional<VaultAsyncEconomy> getAsyncEconomy() { return fr.skynex.vaultx.util.VaultXHook.getAsyncEconomy(); }

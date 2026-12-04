@@ -48,6 +48,24 @@ public final class VaultXHook {
     private VaultXHook() {}
 
     /**
+     * @return true if a VaultX {@link MultiCurrencyEconomy} provider is currently registered.
+     */
+    public static boolean isVaultXPresent() {
+        return getMultiCurrencyEconomy().isPresent();
+    }
+
+    /**
+     * @return The primary/default currency ID (defaults to {@code "default"}).
+     */
+    public static String getDefaultCurrency() {
+        return getMultiCurrencyEconomy()
+                .map(MultiCurrencyEconomy::getSupportedCurrencies)
+                .filter(list -> list != null && !list.isEmpty())
+                .map(list -> list.contains("default") ? "default" : list.get(0))
+                .orElse("default");
+    }
+
+    /**
      * @return Standard Vault Economy provider instance if present.
      */
     public static Optional<Economy> getEconomy() {
