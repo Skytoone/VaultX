@@ -45,7 +45,15 @@ public class Vault extends JavaPlugin {
         if (moduleName == null || instance == null || instance.getConfig() == null) {
             return true;
         }
-        return instance.getConfig().getBoolean("modules." + moduleName.toLowerCase(), true);
+        String key = moduleName.toLowerCase(java.util.Locale.ROOT);
+        org.bukkit.configuration.file.FileConfiguration cfg = instance.getConfig();
+        if (cfg.contains("features." + key + ".enabled")) {
+            return cfg.getBoolean("features." + key + ".enabled", true);
+        }
+        if (cfg.isBoolean("features." + key)) {
+            return cfg.getBoolean("features." + key, true);
+        }
+        return cfg.getBoolean("modules." + key, true);
     }
 
     public static ServiceRegistry getServiceRegistry() {
@@ -353,7 +361,7 @@ public class Vault extends JavaPlugin {
 
         // Schedule Hourly Analytics Aggregation Task
         net.milkbowl.vault.util.FoliaScheduler.runTimerAsync(this, () -> {
-            if (serviceRegistry.getFailoverManager() != null) {
+            if (isModuleEnabled("analytics") && serviceRegistry.getFailoverManager() != null) {
                 serviceRegistry.getFailoverManager().runAnalyticsAggregation();
             }
         }, 1200L, 72000L);

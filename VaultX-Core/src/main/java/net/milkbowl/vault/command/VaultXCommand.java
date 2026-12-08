@@ -74,43 +74,26 @@ public class VaultXCommand implements CommandExecutor, TabCompleter {
         registerSubCommand(new net.milkbowl.vault.command.subcommands.PaySubCommand(this));
         registerSubCommand(new net.milkbowl.vault.command.subcommands.PayToggleSubCommand(this));
         registerSubCommand(new net.milkbowl.vault.command.subcommands.TopSubCommand(this));
-        if (net.milkbowl.vault.Vault.isModuleEnabled("banks"))
-            registerSubCommand(new net.milkbowl.vault.command.subcommands.BankSubCommand(this));
-        if (net.milkbowl.vault.Vault.isModuleEnabled("loans"))
-            registerSubCommand(new net.milkbowl.vault.command.subcommands.LoanSubCommand(this));
-        if (net.milkbowl.vault.Vault.isModuleEnabled("mailbox"))
-            registerSubCommand(new net.milkbowl.vault.command.subcommands.MailboxSubCommand(this));
-        if (net.milkbowl.vault.Vault.isModuleEnabled("escrow"))
-            registerSubCommand(new net.milkbowl.vault.command.subcommands.EscrowSubCommand(this));
-        if (net.milkbowl.vault.Vault.isModuleEnabled("stocks"))
-            registerSubCommand(new net.milkbowl.vault.command.subcommands.StocksSubCommand(this));
-        if (net.milkbowl.vault.Vault.isModuleEnabled("exchange"))
-            registerSubCommand(new net.milkbowl.vault.command.subcommands.ExchangeSubCommand(this));
+        registerSubCommand(new net.milkbowl.vault.command.subcommands.BankSubCommand(this));
+        registerSubCommand(new net.milkbowl.vault.command.subcommands.LoanSubCommand(this));
+        registerSubCommand(new net.milkbowl.vault.command.subcommands.MailboxSubCommand(this));
+        registerSubCommand(new net.milkbowl.vault.command.subcommands.EscrowSubCommand(this));
+        registerSubCommand(new net.milkbowl.vault.command.subcommands.StocksSubCommand(this));
+        registerSubCommand(new net.milkbowl.vault.command.subcommands.ExchangeSubCommand(this));
         registerSubCommand(new net.milkbowl.vault.command.subcommands.AdminSubCommand(this));
         registerSubCommand(new net.milkbowl.vault.command.subcommands.MigrateSubCommand(this));
-        if (net.milkbowl.vault.Vault.isModuleEnabled("checks"))
-            registerSubCommand(new net.milkbowl.vault.command.subcommands.CheckSubCommand(this));
-        if (net.milkbowl.vault.Vault.isModuleEnabled("crypto"))
-            registerSubCommand(new net.milkbowl.vault.command.subcommands.CryptoSubCommand(this));
-        if (net.milkbowl.vault.Vault.isModuleEnabled("staking"))
-            registerSubCommand(new net.milkbowl.vault.command.subcommands.StakingSubCommand(this));
-        if (net.milkbowl.vault.Vault.isModuleEnabled("blackmarket"))
-            registerSubCommand(new net.milkbowl.vault.command.subcommands.BlackMarketSubCommand(this));
-        if (net.milkbowl.vault.Vault.isModuleEnabled("discord"))
-            registerSubCommand(new net.milkbowl.vault.command.subcommands.DiscordSubCommand(this));
+        registerSubCommand(new net.milkbowl.vault.command.subcommands.CheckSubCommand(this));
+        registerSubCommand(new net.milkbowl.vault.command.subcommands.CryptoSubCommand(this));
+        registerSubCommand(new net.milkbowl.vault.command.subcommands.StakingSubCommand(this));
+        registerSubCommand(new net.milkbowl.vault.command.subcommands.BlackMarketSubCommand(this));
+        registerSubCommand(new net.milkbowl.vault.command.subcommands.DiscordSubCommand(this));
         registerSubCommand(new net.milkbowl.vault.command.subcommands.TransactionsSubCommand(this));
-        if (net.milkbowl.vault.Vault.isModuleEnabled("subscriptions"))
-            registerSubCommand(new net.milkbowl.vault.command.subcommands.SubscribeSubCommand(this));
-        if (net.milkbowl.vault.Vault.isModuleEnabled("paydays"))
-            registerSubCommand(new net.milkbowl.vault.command.subcommands.PaydaySubCommand(this));
-        if (net.milkbowl.vault.Vault.isModuleEnabled("dynamic-pricing"))
-            registerSubCommand(new net.milkbowl.vault.command.subcommands.DynamicPricingSubCommand(this));
-        if (net.milkbowl.vault.Vault.isModuleEnabled("auctions"))
-            registerSubCommand(new net.milkbowl.vault.command.subcommands.AuctionSubCommand(this));
-        if (net.milkbowl.vault.Vault.isModuleEnabled("credit"))
-            registerSubCommand(new net.milkbowl.vault.command.subcommands.CreditSubCommand(this));
-        if (net.milkbowl.vault.Vault.isModuleEnabled("corporations"))
-            registerSubCommand(new net.milkbowl.vault.command.subcommands.CorpSubCommand(this));
+        registerSubCommand(new net.milkbowl.vault.command.subcommands.SubscribeSubCommand(this));
+        registerSubCommand(new net.milkbowl.vault.command.subcommands.PaydaySubCommand(this));
+        registerSubCommand(new net.milkbowl.vault.command.subcommands.DynamicPricingSubCommand(this));
+        registerSubCommand(new net.milkbowl.vault.command.subcommands.AuctionSubCommand(this));
+        registerSubCommand(new net.milkbowl.vault.command.subcommands.CreditSubCommand(this));
+        registerSubCommand(new net.milkbowl.vault.command.subcommands.CorpSubCommand(this));
         registerSubCommand(new net.milkbowl.vault.command.subcommands.AnalyticsSubCommand(this));
         registerSubCommand(new net.milkbowl.vault.command.subcommands.BoosterSubCommand(this));
         registerSubCommand(new net.milkbowl.vault.command.subcommands.AuditSubCommand(this));
@@ -120,16 +103,72 @@ public class VaultXCommand implements CommandExecutor, TabCompleter {
         registerSubCommand(new net.milkbowl.vault.command.subcommands.StatsSubCommand(this));
         registerSubCommand(new net.milkbowl.vault.command.subcommands.ReportSubCommand(this));
         registerSubCommand(new net.milkbowl.vault.command.subcommands.ReloadSubCommand(this));
-        if (net.milkbowl.vault.Vault.isModuleEnabled("gui"))
-            registerSubCommand(new net.milkbowl.vault.command.subcommands.MenuSubCommand(this));
-        if (net.milkbowl.vault.Vault.isModuleEnabled("invoices"))
-            registerSubCommand(new net.milkbowl.vault.command.subcommands.InvoiceSubCommand(this));
-        if (net.milkbowl.vault.Vault.isModuleEnabled("lottery"))
-            registerSubCommand(new net.milkbowl.vault.command.subcommands.LotterySubCommand(this));
-        if (net.milkbowl.vault.Vault.isModuleEnabled("orderbook"))
-            registerSubCommand(new net.milkbowl.vault.command.subcommands.OrderBookSubCommand(this));
-        if (net.milkbowl.vault.Vault.isModuleEnabled("gifts"))
-            registerSubCommand(new net.milkbowl.vault.command.subcommands.GiftSubCommand(this));
+        registerSubCommand(new net.milkbowl.vault.command.subcommands.MenuSubCommand(this));
+        registerSubCommand(new net.milkbowl.vault.command.subcommands.InvoiceSubCommand(this));
+        registerSubCommand(new net.milkbowl.vault.command.subcommands.LotterySubCommand(this));
+        registerSubCommand(new net.milkbowl.vault.command.subcommands.OrderBookSubCommand(this));
+        registerSubCommand(new net.milkbowl.vault.command.subcommands.GiftSubCommand(this));
+    }
+
+    /**
+     * Maps a subcommand name to its config module key, or null for core commands.
+     */
+    public static String moduleForSubCommand(String subName) {
+        if (subName == null) return null;
+        return switch (subName.toLowerCase(java.util.Locale.ROOT)) {
+            case "balance" -> "balance";
+            case "pay" -> "pay";
+            case "paytoggle" -> "paytoggle";
+            case "top" -> "baltop";
+            case "bank" -> "banks";
+            case "loan" -> "loans";
+            case "mailbox" -> "mailbox";
+            case "escrow" -> "escrow";
+            case "stocks" -> "stocks";
+            case "exchange" -> "exchange";
+            case "check" -> "checks";
+            case "crypto" -> "crypto";
+            case "staking" -> "staking";
+            case "blackmarket" -> "blackmarket";
+            case "discord" -> "discord";
+            case "transactions" -> "transactions";
+            case "subscribe" -> "subscriptions";
+            case "payday" -> "paydays";
+            case "dynamicpricing" -> "dynamic-pricing";
+            case "auction" -> "auctions";
+            case "credit" -> "credit";
+            case "corp" -> "corporations";
+            case "analytics" -> "analytics";
+            case "booster" -> "boosters";
+            case "audit" -> "audit";
+            case "rollback" -> "rollback";
+            case "trace" -> "trace";
+            case "payoffline" -> "payoffline";
+            case "stats" -> "stats";
+            case "report" -> "report";
+            case "migrate" -> "migrate";
+            case "menu" -> "gui";
+            case "invoice" -> "invoices";
+            case "lottery" -> "lottery";
+            case "orderbook" -> "orderbook";
+            case "gift" -> "gifts";
+            default -> null;
+        };
+    }
+
+    public boolean isSubCommandEnabled(SubCommand subCmd) {
+        if (subCmd == null) return false;
+        String module = moduleForSubCommand(subCmd.getName());
+        return module == null || net.milkbowl.vault.Vault.isModuleEnabled(module);
+    }
+
+    private void sendModuleDisabled(CommandSender sender, SubCommand subCmd) {
+        String module = moduleForSubCommand(subCmd.getName());
+        if (module == null) {
+            module = subCmd.getName();
+        }
+        sender.sendMessage(getMsg("commands.module-disabled",
+                "§cThe module §e%module% §cis currently disabled.").replace("%module%", module));
     }
 
     private final ThreadLocal<String> currentLabel = new ThreadLocal<>();
@@ -334,6 +373,10 @@ public class VaultXCommand implements CommandExecutor, TabCompleter {
         try {
             SubCommand directSub = subCommandMap.get(cmdName);
             if (directSub != null && (args.length == 0 || !args[0].equalsIgnoreCase(directSub.getName()))) {
+                if (!isSubCommandEnabled(directSub)) {
+                    sendModuleDisabled(sender, directSub);
+                    return true;
+                }
                 if (!checkPermission(sender, directSub.getName(), directSub.getPermission())) {
                     return true;
                 }
@@ -350,6 +393,10 @@ public class VaultXCommand implements CommandExecutor, TabCompleter {
             String sub = args[0].toLowerCase();
             SubCommand subCmd = subCommandMap.get(sub);
             if (subCmd != null) {
+                if (!isSubCommandEnabled(subCmd)) {
+                    sendModuleDisabled(sender, subCmd);
+                    return true;
+                }
                 if (!checkPermission(sender, subCmd.getName(), subCmd.getPermission())) {
                     return true;
                 }
@@ -387,11 +434,17 @@ public class VaultXCommand implements CommandExecutor, TabCompleter {
         try {
             SubCommand directSub = subCommandMap.get(cmdName);
             if (directSub != null && (args.length == 0 || !args[0].equalsIgnoreCase(directSub.getName()))) {
+                if (!isSubCommandEnabled(directSub)) {
+                    return java.util.Collections.emptyList();
+                }
                 return directSub.tabComplete(sender, alias, toVxArgs(directSub.getName(), args));
             }
 
             if (args.length == 1) {
                 for (SubCommand subCmd : subCommandList) {
+                    if (!isSubCommandEnabled(subCmd)) {
+                        continue;
+                    }
                     if (subCmd.getPermission() == null || sender.hasPermission(subCmd.getPermission())) {
                         suggestions.add(subCmd.getName());
                         for (String a : subCmd.getAliases()) {
@@ -406,7 +459,7 @@ public class VaultXCommand implements CommandExecutor, TabCompleter {
 
             String sub = args[0].toLowerCase();
             SubCommand subCmd = subCommandMap.get(sub);
-            if (subCmd != null) {
+            if (subCmd != null && isSubCommandEnabled(subCmd)) {
                 return subCmd.tabComplete(sender, alias, args);
             }
 

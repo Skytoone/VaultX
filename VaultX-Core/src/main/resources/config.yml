@@ -4,9 +4,15 @@
 
 # =======================================================
 # Feature Modules (Toggle any module on/off cleanly)
-# Disabled modules register zero tasks, zero listeners, and zero commands.
+# Disabled modules are hidden from /vx menu & TabCompleter and show a clear disabled message.
+# (Also supports overrides via features.<module>.enabled or features.<module>)
 # =======================================================
 modules:
+  balance: true
+  pay: true
+  paytoggle: true
+  baltop: true
+  transactions: true
   banks: true
   loans: true
   stocks: true
@@ -31,6 +37,15 @@ modules:
   lottery: true
   orderbook: true
   gifts: true
+  analytics: true
+  boosters: true
+  audit: true
+  rollback: true
+  trace: true
+  payoffline: true
+  stats: true
+  report: true
+  migrate: true
 
 lottery:
   ticket-price: 100.0

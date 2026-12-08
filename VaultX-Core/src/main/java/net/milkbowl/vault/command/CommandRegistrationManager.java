@@ -29,6 +29,11 @@ public class CommandRegistrationManager {
 
     private static String moduleForCommand(String commandName) {
         return switch (commandName) {
+            case "money" -> "balance";
+            case "pay" -> "pay";
+            case "paytoggle" -> "paytoggle";
+            case "baltop" -> "baltop";
+            case "transactions" -> "transactions";
             case "bank" -> "banks";
             case "loan" -> "loans";
             case "mailbox" -> "mailbox";

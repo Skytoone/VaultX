@@ -104,45 +104,61 @@ public class DashboardGUIView {
         }
 
         // Navigation
-        inv.setItem(getSlot("dashboard.items.exchange", 14), loadItem("dashboard.items.exchange", GOLD_NUGGET, 0, "§6§lCurrency Exchange",
-                new String[]{"§7Click to exchange your currencies", "§7in real time (Forex)."}, null));
-        inv.setItem(getSlot("dashboard.items.history", 15), loadItem("dashboard.items.history", PAPER, 0, "§f§lTransaction History",
-                new String[]{"§7Click to view your", "§710 most recent transactions."}, null));
-        inv.setItem(getSlot("dashboard.items.mailbox", 16), loadItem("dashboard.items.mailbox", CHEST, 0, "§d§lMailbox",
-                new String[]{"§7Click to claim your", "§7received offline payments."}, null));
+        if (Vault.isModuleEnabled("exchange")) {
+            inv.setItem(getSlot("dashboard.items.exchange", 14), loadItem("dashboard.items.exchange", GOLD_NUGGET, 0, "§6§lCurrency Exchange",
+                    new String[]{"§7Click to exchange your currencies", "§7in real time (Forex)."}, null));
+        }
+        if (Vault.isModuleEnabled("transactions")) {
+            inv.setItem(getSlot("dashboard.items.history", 15), loadItem("dashboard.items.history", PAPER, 0, "§f§lTransaction History",
+                    new String[]{"§7Click to view your", "§710 most recent transactions."}, null));
+        }
+        if (Vault.isModuleEnabled("mailbox")) {
+            inv.setItem(getSlot("dashboard.items.mailbox", 16), loadItem("dashboard.items.mailbox", CHEST, 0, "§d§lMailbox",
+                    new String[]{"§7Click to claim your", "§7received offline payments."}, null));
+        }
 
         // Extra dynamic sections
-        inv.setItem(getSlot("dashboard.items.stocks", 20), loadItem("dashboard.items.stocks", GOLD_INGOT, 0, "§e§lStock Market & Shares",
-                new String[]{"§7Buy and sell commodities", "§7and bank shares in real time."}, null));
-        inv.setItem(getSlot("dashboard.items.escrow", 22), loadItem("dashboard.items.escrow", BOOK, 0, "§b§lEscrow Management",
-                new String[]{"§7View your secure transactions", "§7pending release."}, null));
-        inv.setItem(getSlot("dashboard.items.loans", 24), loadItem("dashboard.items.loans", PAPER, 0, "§c§lLoans & Guild Credit",
-                new String[]{"§7Manage your active loans and repay", "§7your outstanding debts."}, null));
-        inv.setItem(getSlot("dashboard.items.blackmarket", 25), loadItem("dashboard.items.blackmarket", BARRIER, 0, "§8§lBlack Market & Laundering",
-                new String[]{"§7Launder dirty money", "§7into clean cash."}, null));
-        inv.setItem(getSlot("dashboard.items.discord-link", 17), loadItem("dashboard.items.discord-link", BOOK, 0, "§9§lDiscord Integration",
-                new String[]{"§7Link your account to Discord", "§7to manage balance & payouts."}, null));
+        if (Vault.isModuleEnabled("stocks")) {
+            inv.setItem(getSlot("dashboard.items.stocks", 20), loadItem("dashboard.items.stocks", GOLD_INGOT, 0, "§e§lStock Market & Shares",
+                    new String[]{"§7Buy and sell commodities", "§7and bank shares in real time."}, null));
+        }
+        if (Vault.isModuleEnabled("escrow")) {
+            inv.setItem(getSlot("dashboard.items.escrow", 22), loadItem("dashboard.items.escrow", BOOK, 0, "§b§lEscrow Management",
+                    new String[]{"§7View your secure transactions", "§7pending release."}, null));
+        }
+        if (Vault.isModuleEnabled("loans")) {
+            inv.setItem(getSlot("dashboard.items.loans", 24), loadItem("dashboard.items.loans", PAPER, 0, "§c§lLoans & Guild Credit",
+                    new String[]{"§7Manage your active loans and repay", "§7your outstanding debts."}, null));
+        }
+        if (Vault.isModuleEnabled("blackmarket")) {
+            inv.setItem(getSlot("dashboard.items.blackmarket", 25), loadItem("dashboard.items.blackmarket", BARRIER, 0, "§8§lBlack Market & Laundering",
+                    new String[]{"§7Launder dirty money", "§7into clean cash."}, null));
+        }
+        if (Vault.isModuleEnabled("discord")) {
+            inv.setItem(getSlot("dashboard.items.discord-link", 17), loadItem("dashboard.items.discord-link", BOOK, 0, "§9§lDiscord Integration",
+                    new String[]{"§7Link your account to Discord", "§7to manage balance & payouts."}, null));
+        }
 
         fillBorder(inv);
         player.openInventory(inv);
     }
 
     public void handleClick(Player player, int slot, VaultXGUI gui) {
-        if (slot == getSlot("dashboard.items.exchange", 14)) {
+        if (Vault.isModuleEnabled("exchange") && slot == getSlot("dashboard.items.exchange", 14)) {
             gui.openExchange(player);
-        } else if (slot == getSlot("dashboard.items.history", 15)) {
+        } else if (Vault.isModuleEnabled("transactions") && slot == getSlot("dashboard.items.history", 15)) {
             gui.openHistory(player);
-        } else if (slot == getSlot("dashboard.items.mailbox", 16)) {
+        } else if (Vault.isModuleEnabled("mailbox") && slot == getSlot("dashboard.items.mailbox", 16)) {
             gui.openMailbox(player);
-        } else if (slot == getSlot("dashboard.items.stocks", 20)) {
+        } else if (Vault.isModuleEnabled("stocks") && slot == getSlot("dashboard.items.stocks", 20)) {
             gui.openStocks(player);
-        } else if (slot == getSlot("dashboard.items.escrow", 22)) {
+        } else if (Vault.isModuleEnabled("escrow") && slot == getSlot("dashboard.items.escrow", 22)) {
             gui.openEscrow(player);
-        } else if (slot == getSlot("dashboard.items.loans", 24)) {
+        } else if (Vault.isModuleEnabled("loans") && slot == getSlot("dashboard.items.loans", 24)) {
             gui.openLoans(player);
-        } else if (slot == getSlot("dashboard.items.blackmarket", 25)) {
+        } else if (Vault.isModuleEnabled("blackmarket") && slot == getSlot("dashboard.items.blackmarket", 25)) {
             gui.openBlackMarket(player);
-        } else if (slot == getSlot("dashboard.items.discord-link", 17)) {
+        } else if (Vault.isModuleEnabled("discord") && slot == getSlot("dashboard.items.discord-link", 17)) {
             player.closeInventory();
             if (Vault.getDiscordManager() != null) {
                 String code = Vault.getDiscordManager().generateLinkCode(player.getUniqueId());

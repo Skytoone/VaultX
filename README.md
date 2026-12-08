@@ -40,7 +40,7 @@
 
 | Section | What it controls |
 | :--- | :--- |
-| `modules` | Enable/disable each feature cleanly (`banks`, `loans`, `stocks`, `exchange`, `mailbox`, `escrow`, `checks`, `paydays`, `subscriptions`, `dynamic-pricing`, `blackmarket`, `discord`, `crypto`, `auctions`, `staking`, `credit`, `corporations`, `enterprise`, `gui`, `towny-hooks`, `invoices`, `lottery`, `orderbook`, `gifts`). Disabled modules register no tasks, listeners or commands. |
+| `modules` | Enable/disable **every** module cleanly (`balance`, `pay`, `paytoggle`, `baltop`, `transactions`, `banks`, `loans`, `stocks`, `exchange`, `mailbox`, `escrow`, `checks`, `paydays`, `subscriptions`, `dynamic-pricing`, `blackmarket`, `discord`, `crypto`, `auctions`, `staking`, `credit`, `corporations`, `enterprise`, `gui`, `towny-hooks`, `invoices`, `lottery`, `orderbook`, `gifts`, `analytics`, `boosters`, `audit`, `rollback`, `trace`, `payoffline`, `stats`, `report`, `migrate`; also accepts `features.<module>.enabled`). Disabled modules are hidden from `/vx menu`, `TabCompleter` & `/vx help`, and return a clear disabled message if invoked. |
 | `economy` | RAM cache, `cache-ttl-ms`, `login-summary`, **`starting-balance`**, **`max-balance`**, **`min-balance`** (scalar or per-currency map; negative `min-balance` = overdraft). |
 | `pay` | `/pay` anti-spam: `min-amount`, `max-amount`, `cooldown-seconds`, `confirm-threshold`, `confirm-timeout-seconds`. |
 | `storage` / `redis` | Storage backend and cross-server sync (see below). |

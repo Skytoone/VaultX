@@ -17,6 +17,7 @@ general:
   unknown-error: "&cAn error occurred: %error%"
 
 commands:
+  module-disabled: "&cThe module &e%module% &cis currently disabled."
   balance:
     current: "&fYour current balance is: &e%amount%"
     other: "&fPlayer &e%player%&f's balance: &e%amount%"

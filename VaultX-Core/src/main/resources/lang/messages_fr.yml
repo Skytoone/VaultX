@@ -17,6 +17,7 @@ general:
   unknown-error: "&cUne erreur est survenue : %error%"
 
 commands:
+  module-disabled: "&cLe module &e%module% &cest actuellement désactivé."
   balance:
     current: "&fVotre solde actuel est de : &e%amount%"
     other: "&fSolde du joueur &e%player%&f : &e%amount%"

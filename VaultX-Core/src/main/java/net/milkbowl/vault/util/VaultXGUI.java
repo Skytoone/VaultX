@@ -158,40 +158,60 @@ public class VaultXGUI implements Listener {
 
     public static class GUIBlackMarketHolder implements VaultXGuiHolder {}
 
+    private boolean ensureModule(Player player, String moduleKey) {
+        if (net.milkbowl.vault.Vault.isModuleEnabled(moduleKey)) {
+            return true;
+        }
+        if (player != null) {
+            player.sendMessage(net.milkbowl.vault.Vault.getMessage("commands.module-disabled",
+                    "§cThe module §e%module% §cis currently disabled.").replace("%module%", moduleKey));
+        }
+        return false;
+    }
+
     // --- DELEGATED OPEN METHODS ---
     public void openDashboard(Player player) {
+        if (!ensureModule(player, "gui")) return;
         dashboardView.openDashboard(player);
     }
 
     public void openBlackMarket(Player player) {
+        if (!ensureModule(player, "blackmarket")) return;
         blackMarketView.openBlackMarket(player);
     }
 
     public void openStocks(Player player) {
+        if (!ensureModule(player, "stocks")) return;
         stocksView.openStocks(player);
     }
 
     public void openLoans(Player player) {
+        if (!ensureModule(player, "loans")) return;
         loansView.openLoans(player);
     }
 
     public void openAdminStats(Player player) {
+        if (!ensureModule(player, "stats")) return;
         adminStatsView.openAdminStats(player);
     }
 
     public void openHistory(Player player) {
+        if (!ensureModule(player, "transactions")) return;
         historyView.openHistory(player);
     }
 
     public void openExchange(Player player) {
+        if (!ensureModule(player, "exchange")) return;
         exchangeView.openExchange(player);
     }
 
     public void openEscrow(Player player) {
+        if (!ensureModule(player, "escrow")) return;
         escrowView.openEscrow(player);
     }
 
     public void openMailbox(Player player) {
+        if (!ensureModule(player, "mailbox")) return;
         mailboxView.openMailbox(player);
     }
 
