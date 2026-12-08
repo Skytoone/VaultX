@@ -77,15 +77,23 @@ public class ExchangeRateManager implements CurrencyExchangeAPI {
     }
 
     private void saveRate(String currency, double rate) {
-        rates.put(currency.toLowerCase(), rate);
-        repository.saveRate(currency, rate);
-        var redis = net.milkbowl.vault.redis.VaultRedisManager.getInstance();
-        if (redis != null) {
-            redis.publishExchangeRateUpdate(currency, rate);
-        }
-        var postgres = net.milkbowl.vault.redis.VaultPostgresManager.getInstance();
-        if (postgres != null) {
-            postgres.publishExchangeRateUpdate(currency, rate);
+        String key = currency.toLowerCase();
+        rates.put(key, rate);
+        Runnable persistAndBroadcast = () -> {
+            repository.saveRate(currency, rate);
+            var redis = net.milkbowl.vault.redis.VaultRedisManager.getInstance();
+            if (redis != null) {
+                redis.publishExchangeRateUpdate(currency, rate);
+            }
+            var postgres = net.milkbowl.vault.redis.VaultPostgresManager.getInstance();
+            if (postgres != null) {
+                postgres.publishExchangeRateUpdate(currency, rate);
+            }
+        };
+        if (plugin != null && Bukkit.getServer() != null && Bukkit.getScheduler() != null) {
+            net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, persistAndBroadcast);
+        } else {
+            persistAndBroadcast.run();
         }
     }
 

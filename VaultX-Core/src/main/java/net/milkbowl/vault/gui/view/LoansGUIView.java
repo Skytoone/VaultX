@@ -1,6 +1,8 @@
 package net.milkbowl.vault.gui.view;
 
-import java.text.SimpleDateFormat;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 import org.bukkit.Bukkit;
@@ -29,6 +31,7 @@ public class LoansGUIView {
     private static final int PAGE_SIZE = 14;
     private static final int PREV_SLOT = 29;
     private static final int NEXT_SLOT = 33;
+    private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("dd/MM HH:mm").withZone(ZoneId.systemDefault());
 
     private final Plugin plugin;
     private final Map<UUID, Integer> playerPages = new java.util.concurrent.ConcurrentHashMap<>();
@@ -44,6 +47,7 @@ public class LoansGUIView {
 
     public void clearAll() {
         playerPages.clear();
+        activeLoanRepayments.clear();
     }
 
     public void openLoans(Player player) {
@@ -71,10 +75,10 @@ public class LoansGUIView {
                 if (!player.isOnline()) return;
                 String baseTitle = getGuiTitle("loans", "§c§lYour Loans & Credits");
                 String title = totalPages > 1 ? (baseTitle + " §7(" + safePage + "/" + totalPages + ")") : baseTitle;
-                Inventory inv = Bukkit.createInventory(new GUILoansHolder(), getGuiSize("loans", 36), title);
+                GUILoansHolder holder = new GUILoansHolder();
+                Inventory inv = Bukkit.createInventory(holder, getGuiSize("loans", 36), title);
 
                 int slot = 10;
-                SimpleDateFormat sdf = new SimpleDateFormat("dd/MM HH:mm");
 
                 for (LoanRecord loan : pageSlice) {
                     if (slot > 16 && slot < 19)
@@ -84,7 +88,7 @@ public class LoansGUIView {
 
                     boolean active = loan.status.equalsIgnoreCase("ACTIVE");
                     String color = active ? "§a" : "§7";
-                    String nextBillingStr = active ? sdf.format(new Date(loan.nextBilling)) : "Expired/Paid";
+                    String nextBillingStr = active ? DATE_FMT.format(Instant.ofEpochMilli(loan.nextBilling)) : "Expired/Paid";
 
                     Map<String, String> reps = new HashMap<>();
                     reps.put("%id%", loan.id);
@@ -107,7 +111,9 @@ public class LoansGUIView {
                         "§e▶ Shift + Click: §fRepay in full"
                     };
 
-                    inv.setItem(slot++, loadItem("loans.items.loan-entry", PAPER, 0, "§e§lLoan ID: " + loan.id, defLore, reps));
+                    int itemSlot = slot++;
+                    holder.putLoanId(itemSlot, loan.id);
+                    inv.setItem(itemSlot, loadItem("loans.items.loan-entry", PAPER, 0, "§e§lLoan ID: " + loan.id, defLore, reps));
                 }
 
                 if (debt > 0.0) {
@@ -140,6 +146,10 @@ public class LoansGUIView {
     }
 
     public void handleClick(Player player, int slot, InventoryClickEvent event, VaultXGUI gui) {
+        handleClick(player, slot, event, null, gui);
+    }
+
+    public void handleClick(Player player, int slot, InventoryClickEvent event, GUILoansHolder holder, VaultXGUI gui) {
         if (slot == getSlot("back-item", 31)) {
             playerPages.remove(player.getUniqueId());
             gui.openDashboard(player);
@@ -164,46 +174,45 @@ public class LoansGUIView {
         if (clickedItem == null || clickedItem.getType() != Material.PAPER)
             return;
 
+        final boolean payFull = event.isShiftClick();
         final int clickedSlot = slot;
+        final String boundLoanId = holder != null ? holder.getLoanId(slot) : null;
         String displayLoanId = null;
-        if (clickedItem.hasItemMeta() && clickedItem.getItemMeta().hasDisplayName()) {
+        if (boundLoanId == null && clickedItem.hasItemMeta() && clickedItem.getItemMeta().hasDisplayName()) {
             String display = ChatColor.stripColor(clickedItem.getItemMeta().getDisplayName());
             if (display.startsWith("Loan ID: ")) {
                 displayLoanId = display.substring(9).trim();
             }
         }
-        final String fallbackLoanId = displayLoanId;
+        final String targetLoanId = boundLoanId != null ? boundLoanId : displayLoanId;
 
         FoliaScheduler.runAsync(plugin, () -> {
             List<LoanRecord> allLoans = fm.getLoansForPlayer(player.getUniqueId());
-            int startIdx = (currentPage - 1) * PAGE_SIZE;
-            int endIdx = Math.min(allLoans.size(), startIdx + PAGE_SIZE);
-            List<LoanRecord> loans = startIdx < allLoans.size() ? allLoans.subList(startIdx, endIdx) : Collections.emptyList();
             LoanRecord active = null;
 
-            int listSlot = 10;
-            int loanIndex = -1;
-            for (int i = 0; i < loans.size(); i++) {
-                if (listSlot > 16 && listSlot < 19) listSlot = 19;
-                if (listSlot > 25) break;
-                if (listSlot == clickedSlot) {
-                    loanIndex = i;
-                    break;
-                }
-                listSlot++;
-            }
-
-            if (loanIndex >= 0 && loanIndex < loans.size()) {
-                LoanRecord lr = loans.get(loanIndex);
-                if (lr.status.equalsIgnoreCase("ACTIVE")) {
-                    active = lr;
-                }
-            } else if (fallbackLoanId != null) {
-                for (LoanRecord lr : loans) {
-                    if (lr.id.equalsIgnoreCase(fallbackLoanId) && lr.status.equalsIgnoreCase("ACTIVE")) {
+            if (targetLoanId != null) {
+                for (LoanRecord lr : allLoans) {
+                    if (lr.id.equalsIgnoreCase(targetLoanId) && lr.status.equalsIgnoreCase("ACTIVE")) {
                         active = lr;
                         break;
                     }
+                }
+            } else {
+                int startIdx = (currentPage - 1) * PAGE_SIZE;
+                int endIdx = Math.min(allLoans.size(), startIdx + PAGE_SIZE);
+                List<LoanRecord> loans = startIdx < allLoans.size() ? allLoans.subList(startIdx, endIdx) : Collections.emptyList();
+                int listSlot = 10;
+                for (int i = 0; i < loans.size(); i++) {
+                    if (listSlot > 16 && listSlot < 19) listSlot = 19;
+                    if (listSlot > 25) break;
+                    if (listSlot == clickedSlot) {
+                        LoanRecord lr = loans.get(i);
+                        if (lr.status.equalsIgnoreCase("ACTIVE")) {
+                            active = lr;
+                        }
+                        break;
+                    }
+                    listSlot++;
                 }
             }
 
@@ -216,58 +225,62 @@ public class LoansGUIView {
             }
 
             FoliaScheduler.runEntitySync(plugin, player, () -> {
-                if (!player.isOnline()) {
-                    activeLoanRepayments.remove(finalActive.id);
-                    return;
-                }
-                double repaymentAmount;
-                boolean payFull = event.isShiftClick();
-                double installment = (finalActive.principal * (1.0 + finalActive.interestRate)) / 10.0;
-                if (payFull) {
-                    repaymentAmount = finalActive.remaining;
-                } else {
-                    repaymentAmount = Math.min(finalActive.remaining, installment);
-                }
+                boolean handedOffToAsync = false;
+                try {
+                    if (!player.isOnline()) {
+                        return;
+                    }
+                    double repaymentAmount;
+                    double installment = (finalActive.principal * (1.0 + finalActive.interestRate)) / 10.0;
+                    if (payFull) {
+                        repaymentAmount = finalActive.remaining;
+                    } else {
+                        repaymentAmount = Math.min(finalActive.remaining, installment);
+                    }
 
-                double bal = econ.getBalance(player);
-                if (bal < repaymentAmount) {
-                    player.sendMessage(Vault.getMessage("commands.loan.repay-insufficient", "§cYou do not have enough funds for this repayment (Requires: %amount%).")
-                            .replace("%amount%", econ.format(repaymentAmount)));
-                    VaultXVisuals.playFailureSound(player);
-                    activeLoanRepayments.remove(finalActive.id);
-                    return;
-                }
+                    double bal = econ.getBalance(player);
+                    if (bal < repaymentAmount) {
+                        player.sendMessage(Vault.getMessage("commands.loan.repay-insufficient", "§cYou do not have enough funds for this repayment (Requires: %amount%).")
+                                .replace("%amount%", econ.format(repaymentAmount)));
+                        VaultXVisuals.playFailureSound(player);
+                        return;
+                    }
 
-                final double finalRepaymentAmount = repaymentAmount;
-                EconomyResponse wRes = econ.withdrawPlayer(player, repaymentAmount);
-                if (wRes.transactionSuccess()) {
-                    EconomyResponse bDep = econ.bankDeposit(finalActive.bankName, repaymentAmount);
-                    boolean externalEcon = !(econ instanceof net.milkbowl.vault.economy.OptimizedEconomy);
-                    double authoritativeBankBal = bDep != null ? bDep.balance : 0.0;
-                    double newRemaining = Math.max(0.0, finalActive.remaining - repaymentAmount);
-                    String newStatus = newRemaining <= 0.0 ? "PAID" : "ACTIVE";
+                    final double finalRepaymentAmount = repaymentAmount;
+                    EconomyResponse wRes = econ.withdrawPlayer(player, repaymentAmount);
+                    if (wRes.transactionSuccess()) {
+                        EconomyResponse bDep = econ.bankDeposit(finalActive.bankName, repaymentAmount);
+                        boolean externalEcon = !(econ instanceof net.milkbowl.vault.economy.OptimizedEconomy);
+                        double authoritativeBankBal = bDep != null ? bDep.balance : 0.0;
+                        double newRemaining = Math.max(0.0, finalActive.remaining - repaymentAmount);
+                        String newStatus = newRemaining <= 0.0 ? "PAID" : "ACTIVE";
 
-                    FoliaScheduler.runAsync(plugin, () -> {
-                        try {
-                            if (externalEcon && bDep != null && bDep.transactionSuccess()) {
-                                fm.saveBankBalance(finalActive.bankName, authoritativeBankBal);
+                        handedOffToAsync = true;
+                        FoliaScheduler.runAsync(plugin, () -> {
+                            try {
+                                if (externalEcon && bDep != null && bDep.transactionSuccess()) {
+                                    fm.saveBankBalance(finalActive.bankName, authoritativeBankBal);
+                                }
+                                fm.updateLoanRemaining(finalActive.id, newRemaining, newStatus);
+                                fm.savePlayerTransaction(player.getUniqueId(), "WITHDRAW_LOAN_REPAY", "default", finalRepaymentAmount,
+                                        finalActive.bankName.toUpperCase());
+                            } finally {
+                                activeLoanRepayments.remove(finalActive.id);
                             }
-                            fm.updateLoanRemaining(finalActive.id, newRemaining, newStatus);
-                            fm.savePlayerTransaction(player.getUniqueId(), "WITHDRAW_LOAN_REPAY", "default", finalRepaymentAmount,
-                                    finalActive.bankName.toUpperCase());
-                        } finally {
-                            activeLoanRepayments.remove(finalActive.id);
-                        }
-                    });
+                        });
 
-                    player.sendMessage(Vault.getMessage("commands.loan.repay-success", "§a§l✔ §aRepayment of %amount% successfully made for the loan!")
-                            .replace("%amount%", econ.format(repaymentAmount)));
-                    openLoans(player);
-                } else {
-                    player.sendMessage(Vault.getMessage("commands.loan.repay-failed", "§cTransaction failed: %error%")
-                            .replace("%error%", wRes.errorMessage));
-                    VaultXVisuals.playFailureSound(player);
-                    activeLoanRepayments.remove(finalActive.id);
+                        player.sendMessage(Vault.getMessage("commands.loan.repay-success", "§a§l✔ §aRepayment of %amount% successfully made for the loan!")
+                                .replace("%amount%", econ.format(repaymentAmount)));
+                        openLoans(player);
+                    } else {
+                        player.sendMessage(Vault.getMessage("commands.loan.repay-failed", "§cTransaction failed: %error%")
+                                .replace("%error%", wRes.errorMessage));
+                        VaultXVisuals.playFailureSound(player);
+                    }
+                } finally {
+                    if (!handedOffToAsync) {
+                        activeLoanRepayments.remove(finalActive.id);
+                    }
                 }
             });
         });

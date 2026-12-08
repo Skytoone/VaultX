@@ -23,6 +23,7 @@ public class EscrowManager implements VaultEscrowAPI {
     private final EscrowRepository escrowRepository;
     private final EscrowExpirationEngine expirationEngine;
     private final java.util.Set<String> processingEscrows = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final java.util.Set<UUID> startingEscrows = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     public EscrowManager(Plugin plugin) {
         this.plugin = plugin;
@@ -37,6 +38,7 @@ public class EscrowManager implements VaultEscrowAPI {
             expirationEngine.close();
         }
         processingEscrows.clear();
+        startingEscrows.clear();
     }
 
     private VaultRedisManager getRedisManager() {
@@ -85,79 +87,90 @@ public class EscrowManager implements VaultEscrowAPI {
         final long finalTimeoutParam = createEvent.getTimeoutSec();
 
         final String safeCurrency = (currency == null || currency.trim().isEmpty()) ? "default" : currency.trim();
-        long actualTimeoutSec = finalTimeoutParam > 0 ? finalTimeoutParam : plugin.getConfig().getLong("escrow.default-timeout-seconds", 300L);
+        final long actualTimeoutSec = finalTimeoutParam > 0 ? finalTimeoutParam : plugin.getConfig().getLong("escrow.default-timeout-seconds", 300L);
+        final int maxActive = plugin.getConfig().getInt("escrow.max-active-per-player", 5);
+        final UUID senderUuid = sender.getUniqueId();
+        final UUID receiverUuid = receiver.getUniqueId();
+
+        if (!startingEscrows.add(senderUuid)) {
+            future.complete(new EscrowResult(false, Vault.getMessage("escrow.lock-active", "&cAccount lock active. Please try again."), null));
+            return future;
+        }
 
         net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
-            int maxActive = plugin.getConfig().getInt("escrow.max-active-per-player", 5);
-            if (maxActive > 0) {
-                List<EscrowDetails> currentEscrows = listEscrows(sender).join();
-                long activeCount = currentEscrows.stream().filter(e -> e != null && e.status.equalsIgnoreCase("PENDING")).count();
-                if (activeCount >= maxActive) {
-                    future.complete(new EscrowResult(false, Vault.getMessage("escrow.limit-exceeded", "§cYou cannot have more than %limit% active escrow transactions.").replace("%limit%", String.valueOf(maxActive)), null));
-                    return;
-                }
-            }
-
-            VaultRedisManager redis = getRedisManager();
-            String lockKey = sender.getUniqueId().toString() + ":" + safeCurrency.toLowerCase();
-            String lockVal = UUID.randomUUID().toString();
-            boolean locked = false;
-            if (redis != null && redis.isOnline()) {
-                locked = redis.acquireLock(lockKey, lockVal, 5000);
-                if (!locked) {
-                    future.complete(new EscrowResult(false, Vault.getMessage("escrow.lock-active", "&cAccount lock active. Please try again."), null));
-                    return;
-                }
-            }
-
             try {
-                java.util.concurrent.CompletableFuture<Boolean> withdrawFuture = new java.util.concurrent.CompletableFuture<>();
-                net.milkbowl.vault.util.FoliaScheduler.runSync(plugin, () -> {
-                    Economy econ = getEconomy();
-                    if (econ == null) {
-                        withdrawFuture.complete(false);
+                if (maxActive > 0) {
+                    List<EscrowDetails> currentEscrows = listEscrows(sender).join();
+                    long activeCount = currentEscrows.stream().filter(e -> e != null && e.status.equalsIgnoreCase("PENDING")).count();
+                    if (activeCount >= maxActive) {
+                        future.complete(new EscrowResult(false, Vault.getMessage("escrow.limit-exceeded", "§cYou cannot have more than %limit% active escrow transactions.").replace("%limit%", String.valueOf(maxActive)), null));
                         return;
                     }
-                    double bal = 0;
-                    if (safeCurrency.equalsIgnoreCase("default")) {
-                        bal = econ.getBalance(sender);
-                    } else if (econ instanceof MultiCurrencyEconomy) {
-                        bal = ((MultiCurrencyEconomy) econ).getCurrencyBalance(sender, safeCurrency);
-                    }
-                    if (bal < finalAmountParam) {
-                        withdrawFuture.complete(false);
-                        return;
-                    }
-
-                    EconomyResponse response;
-                    if (safeCurrency.equalsIgnoreCase("default")) {
-                        response = econ.withdrawPlayer(sender, finalAmountParam);
-                    } else if (econ instanceof MultiCurrencyEconomy) {
-                        response = ((MultiCurrencyEconomy) econ).withdrawCurrencyPlayer(sender, safeCurrency, finalAmountParam);
-                    } else {
-                        response = new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Multi-currency not supported");
-                    }
-                    withdrawFuture.complete(response.transactionSuccess());
-                });
-
-                if (!withdrawFuture.join()) {
-                    future.complete(new EscrowResult(false, Vault.getMessage("escrow.insufficient-funds", "&cYou do not have enough funds or the transaction failed."), null));
-                    return;
                 }
 
-                String escrowId = UUID.randomUUID().toString().substring(0, 8);
-                long timeoutAt = System.currentTimeMillis() + (actualTimeoutSec * 1000L);
-                
-                escrowRepository.saveEscrow(escrowId, sender.getUniqueId(), receiver.getUniqueId(), finalAmountParam, safeCurrency, "PENDING", timeoutAt);
+                VaultRedisManager redis = getRedisManager();
+                String lockKey = senderUuid.toString() + ":" + safeCurrency.toLowerCase();
+                String lockVal = UUID.randomUUID().toString();
+                boolean locked = false;
+                if (redis != null && redis.isOnline()) {
+                    locked = redis.acquireLock(lockKey, lockVal, 5000);
+                    if (!locked) {
+                        future.complete(new EscrowResult(false, Vault.getMessage("escrow.lock-active", "&cAccount lock active. Please try again."), null));
+                        return;
+                    }
+                }
 
-                future.complete(new EscrowResult(true, Vault.getMessage("escrow.started", "&aEscrow transaction successfully started."), escrowId));
-            } catch (Exception e) {
-                String err = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
-                future.complete(new EscrowResult(false, Vault.getMessage("general.unknown-error", "&cAn error occurred: %error%").replace("%error%", err), null));
+                try {
+                    java.util.concurrent.CompletableFuture<Boolean> withdrawFuture = new java.util.concurrent.CompletableFuture<>();
+                    net.milkbowl.vault.util.FoliaScheduler.runSync(plugin, () -> {
+                        Economy econ = getEconomy();
+                        if (econ == null) {
+                            withdrawFuture.complete(false);
+                            return;
+                        }
+                        double bal = 0;
+                        if (safeCurrency.equalsIgnoreCase("default")) {
+                            bal = econ.getBalance(sender);
+                        } else if (econ instanceof MultiCurrencyEconomy) {
+                            bal = ((MultiCurrencyEconomy) econ).getCurrencyBalance(sender, safeCurrency);
+                        }
+                        if (bal < finalAmountParam) {
+                            withdrawFuture.complete(false);
+                            return;
+                        }
+
+                        EconomyResponse response;
+                        if (safeCurrency.equalsIgnoreCase("default")) {
+                            response = econ.withdrawPlayer(sender, finalAmountParam);
+                        } else if (econ instanceof MultiCurrencyEconomy) {
+                            response = ((MultiCurrencyEconomy) econ).withdrawCurrencyPlayer(sender, safeCurrency, finalAmountParam);
+                        } else {
+                            response = new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Multi-currency not supported");
+                        }
+                        withdrawFuture.complete(response.transactionSuccess());
+                    });
+
+                    if (!withdrawFuture.join()) {
+                        future.complete(new EscrowResult(false, Vault.getMessage("escrow.insufficient-funds", "&cYou do not have enough funds or the transaction failed."), null));
+                        return;
+                    }
+
+                    String escrowId = UUID.randomUUID().toString().substring(0, 8);
+                    long timeoutAt = System.currentTimeMillis() + (actualTimeoutSec * 1000L);
+
+                    escrowRepository.saveEscrow(escrowId, senderUuid, receiverUuid, finalAmountParam, safeCurrency, "PENDING", timeoutAt);
+
+                    future.complete(new EscrowResult(true, Vault.getMessage("escrow.started", "&aEscrow transaction successfully started."), escrowId));
+                } catch (Exception e) {
+                    String err = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+                    future.complete(new EscrowResult(false, Vault.getMessage("general.unknown-error", "&cAn error occurred: %error%").replace("%error%", err), null));
+                } finally {
+                    if (redis != null && locked) {
+                        redis.releaseLock(lockKey, lockVal);
+                    }
+                }
             } finally {
-                if (redis != null && locked) {
-                    redis.releaseLock(lockKey, lockVal);
-                }
+                startingEscrows.remove(senderUuid);
             }
         });
         return future;
@@ -165,6 +178,14 @@ public class EscrowManager implements VaultEscrowAPI {
 
     public java.util.concurrent.CompletableFuture<VaultEscrowAPI.EscrowResult> releaseEscrow(String escrowId, org.bukkit.command.CommandSender confirmer) {
         java.util.concurrent.CompletableFuture<VaultEscrowAPI.EscrowResult> future = new java.util.concurrent.CompletableFuture<>();
+        if (escrowId == null || escrowId.isBlank()) {
+            future.complete(new EscrowResult(false, Vault.getMessage("escrow.not-found", "&cEscrow transaction not found."), null));
+            return future;
+        }
+        final UUID confirmerUuid = (confirmer instanceof Player p) ? p.getUniqueId() : null;
+        final boolean isAdmin = confirmer != null && confirmer.hasPermission("vault.admin");
+        final double feePercent = plugin.getConfig().getDouble("escrow.service-fee-percent", 0.5);
+
         net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
             if (!processingEscrows.add(escrowId)) {
                 future.complete(new EscrowResult(false, Vault.getMessage("escrow.already-processing", "§cThis escrow transaction is already being processed."), null));
@@ -195,14 +216,16 @@ public class EscrowManager implements VaultEscrowAPI {
                     return;
                 }
 
-                boolean isSender = confirmer instanceof Player && ((Player) confirmer).getUniqueId().equals(escrow.sender);
-                boolean isAdmin = confirmer.hasPermission("vault.admin");
+                boolean isSender = confirmerUuid != null && confirmerUuid.equals(escrow.sender);
                 if (!isSender && !isAdmin) {
                     future.complete(new EscrowResult(false, Vault.getMessage("escrow.release-no-permission", "&cOnly the sender or an administrator can confirm the release of funds."), null));
                     return;
                 }
 
-                escrowRepository.saveEscrow(escrowId, escrow.sender, escrow.receiver, escrow.amount, escrow.currency, "COMPLETED", escrow.timeoutAt);
+                if (!escrowRepository.transitionEscrowStatusAtomic(escrowId, "PENDING", "COMPLETED")) {
+                    future.complete(new EscrowResult(false, Vault.getMessage("escrow.not-pending", "&cTransaction is not pending (current status: COMPLETED).").replace("%status%", "COMPLETED"), null));
+                    return;
+                }
 
                 java.util.concurrent.CompletableFuture<Boolean> depositFuture = new java.util.concurrent.CompletableFuture<>();
                 net.milkbowl.vault.util.FoliaScheduler.runSync(plugin, () -> {
@@ -212,7 +235,6 @@ public class EscrowManager implements VaultEscrowAPI {
                         return;
                     }
                     OfflinePlayer receiver = Bukkit.getOfflinePlayer(escrow.receiver);
-                    double feePercent = plugin.getConfig().getDouble("escrow.service-fee-percent", 0.5);
                     double fee = (feePercent > 0) ? (escrow.amount * (feePercent / 100.0)) : 0.0;
                     double payout = Math.max(0.0, escrow.amount - fee);
 
@@ -252,6 +274,14 @@ public class EscrowManager implements VaultEscrowAPI {
 
     public java.util.concurrent.CompletableFuture<VaultEscrowAPI.EscrowResult> refundEscrow(String escrowId, org.bukkit.command.CommandSender requestor) {
         java.util.concurrent.CompletableFuture<VaultEscrowAPI.EscrowResult> future = new java.util.concurrent.CompletableFuture<>();
+        if (escrowId == null || escrowId.isBlank()) {
+            future.complete(new EscrowResult(false, Vault.getMessage("escrow.not-found", "&cEscrow transaction not found."), null));
+            return future;
+        }
+        final UUID requestorUuid = (requestor instanceof Player p) ? p.getUniqueId() : null;
+        final boolean isAdmin = requestor != null && requestor.hasPermission("vault.admin");
+        final boolean isSystem = requestor != null && Bukkit.getServer() != null && requestor == Bukkit.getConsoleSender();
+
         net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
             if (!processingEscrows.add(escrowId)) {
                 future.complete(new EscrowResult(false, Vault.getMessage("escrow.already-processing", "§cThis escrow transaction is already being processed."), null));
@@ -282,10 +312,8 @@ public class EscrowManager implements VaultEscrowAPI {
                     return;
                 }
 
-                boolean isSender = requestor instanceof Player && ((Player) requestor).getUniqueId().equals(escrow.sender);
-                boolean isReceiver = requestor instanceof Player && ((Player) requestor).getUniqueId().equals(escrow.receiver);
-                boolean isAdmin = requestor.hasPermission("vault.admin");
-                boolean isSystem = requestor == Bukkit.getConsoleSender();
+                boolean isSender = requestorUuid != null && requestorUuid.equals(escrow.sender);
+                boolean isReceiver = requestorUuid != null && requestorUuid.equals(escrow.receiver);
 
                 boolean allowed = isSystem || isReceiver || isAdmin;
                 if (isSender && !allowed) {
@@ -303,7 +331,10 @@ public class EscrowManager implements VaultEscrowAPI {
                     return;
                 }
 
-                escrowRepository.saveEscrow(escrowId, escrow.sender, escrow.receiver, escrow.amount, escrow.currency, "REFUNDED", escrow.timeoutAt);
+                if (!escrowRepository.transitionEscrowStatusAtomic(escrowId, "PENDING", "REFUNDED")) {
+                    future.complete(new EscrowResult(false, Vault.getMessage("escrow.not-pending", "&cTransaction is not pending (current status: REFUNDED).").replace("%status%", "REFUNDED"), null));
+                    return;
+                }
 
                 java.util.concurrent.CompletableFuture<Boolean> depositFuture = new java.util.concurrent.CompletableFuture<>();
                 net.milkbowl.vault.util.FoliaScheduler.runSync(plugin, () -> {

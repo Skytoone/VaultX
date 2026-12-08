@@ -21,6 +21,7 @@ import java.util.function.BiFunction;
 
 public class AuctionManager implements Listener, VaultAuctionAPI {
 
+    private static final int MAX_PENDING_CLAIM_PLAYERS = 2000;
     private final Plugin plugin;
     private final Map<String, VaultAuctionAPI.AuctionListing> activeAuctions = new ConcurrentHashMap<>();
     private final Map<UUID, List<ItemStack>> pendingClaimItems = new ConcurrentHashMap<>();
@@ -76,10 +77,20 @@ public class AuctionManager implements Listener, VaultAuctionAPI {
                 }
             });
         } else {
+            LocalFailoverManager failover = LocalFailoverManager.getInstance();
             synchronized (pendingClaimItems) {
+                if (failover != null && pendingClaimItems.size() >= MAX_PENDING_CLAIM_PLAYERS
+                        && !pendingClaimItems.containsKey(targetUuid)) {
+                    int toRemove = Math.max(1, MAX_PENDING_CLAIM_PLAYERS / 4);
+                    var it = pendingClaimItems.keySet().iterator();
+                    while (it.hasNext() && toRemove > 0) {
+                        it.next();
+                        it.remove();
+                        toRemove--;
+                    }
+                }
                 pendingClaimItems.computeIfAbsent(targetUuid, k -> new java.util.concurrent.CopyOnWriteArrayList<>()).add(item.clone());
             }
-            LocalFailoverManager failover = LocalFailoverManager.getInstance();
             if (failover != null) {
                 net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
                     failover.savePendingAuctionItem(targetUuid, item);

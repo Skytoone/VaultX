@@ -1,6 +1,8 @@
 package net.milkbowl.vault.gui.view;
 
-import java.text.SimpleDateFormat;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -23,6 +25,7 @@ public class MailboxGUIView {
     private static final int PAGE_SIZE = 14;
     private static final int PREV_SLOT = 29;
     private static final int NEXT_SLOT = 33;
+    private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("dd/MM HH:mm").withZone(ZoneId.systemDefault());
 
     private final Plugin plugin;
     private final Map<UUID, Integer> playerPages = new ConcurrentHashMap<>();
@@ -61,33 +64,35 @@ public class MailboxGUIView {
                 if (!player.isOnline()) return;
                 String baseTitle = getGuiTitle("mailbox", "§dEconomic Mailbox");
                 String title = totalPages > 1 ? (baseTitle + " §7(" + safePage + "/" + totalPages + ")") : baseTitle;
-                Inventory inv = Bukkit.createInventory(new GUIMailboxHolder(), getGuiSize("mailbox", 36), title);
+                GUIMailboxHolder holder = new GUIMailboxHolder();
+                Inventory inv = Bukkit.createInventory(holder, getGuiSize("mailbox", 36), title);
 
                 int slot = 10;
                 for (MailRecord mail : pageSlice) {
                     if (slot > 16 && slot < 19) slot = 19;
                     if (slot > 25) break;
 
-                    Date date = new Date(mail.timestamp);
-                    SimpleDateFormat sdf = new SimpleDateFormat("dd/MM HH:mm");
+                    String dateStr = DATE_FMT.format(Instant.ofEpochMilli(mail.timestamp));
 
                     Map<String, String> reps = new HashMap<>();
                     reps.put("%sender%", mail.senderName);
                     reps.put("%amount%", String.format("%.2f", mail.amount));
                     reps.put("%currency%", mail.currency.toUpperCase());
                     reps.put("%message%", mail.message);
-                    reps.put("%date%", sdf.format(date));
+                    reps.put("%date%", dateStr);
 
                     String defaultName = "§dPayment from: §f" + mail.senderName;
                     String[] defaultLore = new String[] {
                         "§fAmount: §e" + String.format("%.2f", mail.amount) + " " + mail.currency.toUpperCase(),
                         "§fMessage: §7" + mail.message,
-                        "§fReceived on: §7" + sdf.format(date),
+                        "§fReceived on: §7" + dateStr,
                         "",
                         "§e▶ Click to claim these funds"
                     };
 
-                    inv.setItem(slot++, loadItem("mailbox.items.mail-entry", CHEST, 0, defaultName, defaultLore, reps));
+                    int itemSlot = slot++;
+                    holder.putMail(itemSlot, mail);
+                    inv.setItem(itemSlot, loadItem("mailbox.items.mail-entry", CHEST, 0, defaultName, defaultLore, reps));
                 }
 
                 if (safePage > 1) {
@@ -111,6 +116,10 @@ public class MailboxGUIView {
     }
 
     public void handleClick(Player player, int slot, VaultXGUI gui) {
+        handleClick(player, slot, null, gui);
+    }
+
+    public void handleClick(Player player, int slot, GUIMailboxHolder holder, VaultXGUI gui) {
         if (slot == getSlot("back-item", 31)) {
             playerPages.remove(player.getUniqueId());
             gui.openDashboard(player);
@@ -136,6 +145,14 @@ public class MailboxGUIView {
             return;
         }
 
+        if (holder != null) {
+            MailRecord boundMail = holder.getMail(slot);
+            if (boundMail != null) {
+                mailboxManager.claimMailRecordAsync(player, boundMail, () -> openMailbox(player, currentPage));
+            }
+            return;
+        }
+
         FoliaScheduler.runAsync(plugin, () -> {
             List<MailRecord> mails = mailboxManager.getPendingMail(player.getUniqueId());
             int startIdx = (currentPage - 1) * PAGE_SIZE;
@@ -149,8 +166,7 @@ public class MailboxGUIView {
                     if (listSlot > 25) break;
 
                     if (listSlot == slot) {
-                        mailboxManager.claimMailRecord(player, mail);
-                        FoliaScheduler.runLater(plugin, () -> openMailbox(player, currentPage), 5L);
+                        mailboxManager.claimMailRecordAsync(player, mail, () -> openMailbox(player, currentPage));
                         break;
                     }
                     listSlot++;

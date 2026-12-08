@@ -27,6 +27,8 @@ import net.milkbowl.vault.util.UUIDCache;
  */
 public class BankEconomyService {
 
+    private static final int MAX_BANK_CACHE_SIZE = 5000;
+
     private final Plugin plugin;
     private final boolean nativeBanks;
     private final Map<String, Double> bankBalances = new ConcurrentHashMap<>();
@@ -97,11 +99,15 @@ public class BankEconomyService {
         VaultRedisManager redis = VaultRedisManager.getInstance();
         if (redis != null && redis.isOnline()) {
             double bal = redis.getBankBalance(name);
-            bankBalances.put(key, bal);
+            if (bal != 0.0 && bankBalances.size() < MAX_BANK_CACHE_SIZE) {
+                bankBalances.put(key, bal);
+            }
             return bal;
         }
         double bal = Vault.getFailoverManager() != null ? Vault.getFailoverManager().getBankBalance(name) : 0.0;
-        bankBalances.put(key, bal);
+        if (bal != 0.0 && bankBalances.size() < MAX_BANK_CACHE_SIZE) {
+            bankBalances.put(key, bal);
+        }
         return bal;
     }
 

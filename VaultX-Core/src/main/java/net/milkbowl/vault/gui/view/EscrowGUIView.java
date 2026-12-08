@@ -65,7 +65,8 @@ public class EscrowGUIView {
                 if (!player.isOnline()) return;
                 String baseTitle = getGuiTitle("escrow", "§8Escrow Management");
                 String title = totalPages > 1 ? (baseTitle + " §7(" + safePage + "/" + totalPages + ")") : baseTitle;
-                Inventory inv = Bukkit.createInventory(new GUIEscrowHolder(), getGuiSize("escrow", 36), title);
+                GUIEscrowHolder holder = new GUIEscrowHolder();
+                Inventory inv = Bukkit.createInventory(holder, getGuiSize("escrow", 36), title);
 
                 int slot = 10;
                 for (EscrowDetails esc : pageSlice) {
@@ -171,7 +172,9 @@ public class EscrowGUIView {
                         item.setItemMeta(meta);
                     }
 
-                    inv.setItem(slot++, item);
+                    int itemSlot = slot++;
+                    holder.putEscrowId(itemSlot, esc.id);
+                    inv.setItem(itemSlot, item);
                 }
 
                 if (safePage > 1) {
@@ -191,6 +194,10 @@ public class EscrowGUIView {
     }
 
     public void handleClick(Player player, int slot, InventoryClickEvent event, VaultXGUI gui) {
+        handleClick(player, slot, event, null, gui);
+    }
+
+    public void handleClick(Player player, int slot, InventoryClickEvent event, GUIEscrowHolder holder, VaultXGUI gui) {
         if (slot == getSlot("back-item", 31)) {
             playerPages.remove(player.getUniqueId());
             gui.openDashboard(player);
@@ -210,7 +217,23 @@ public class EscrowGUIView {
         if (escrowManager == null)
             return;
 
-        // Fetch escrows again to align with the slot on the current page
+        final boolean leftClick = event.isLeftClick();
+        if (holder != null) {
+            String boundEscrowId = holder.getEscrowId(slot);
+            if (boundEscrowId == null) {
+                return;
+            }
+            FoliaScheduler.runAsync(plugin, () -> {
+                EscrowDetails esc = escrowManager.getEscrow(boundEscrowId);
+                if (esc == null || !"PENDING".equalsIgnoreCase(esc.status)) {
+                    return;
+                }
+                FoliaScheduler.runEntitySync(plugin, player, () -> dispatchEscrowAction(player, esc, leftClick, escrowManager));
+            });
+            return;
+        }
+
+        // Fallback if invoked without typed holder
         escrowManager.listEscrows(player).thenAccept(escrows -> {
             int startIdx = (currentPage - 1) * PAGE_SIZE;
             int endIdx = Math.min(escrows.size(), startIdx + PAGE_SIZE);
@@ -225,49 +248,46 @@ public class EscrowGUIView {
                         break;
 
                     if (listSlot == slot) {
-                        boolean isSender = esc.sender.equals(player.getUniqueId());
-                        if (esc.status.equalsIgnoreCase("PENDING")) {
-                            if (isSender) {
-                                if (event.isLeftClick()) {
-                                    // Release escrow
-                                    escrowManager.releaseEscrow(esc.id, player).thenAccept(res -> {
-                                        FoliaScheduler.runEntitySync(plugin, player, () -> {
-                                            if (!player.isOnline()) return;
-                                            player.sendMessage(
-                                                    res.success ? "§a§l✔ §a" + res.message : "§c§l❌ §c" + res.message);
-                                            openEscrow(player);
-                                        });
-                                    });
-                                } else {
-                                    // Refund escrow
-                                    escrowManager.refundEscrow(esc.id, player).thenAccept(res -> {
-                                        FoliaScheduler.runEntitySync(plugin, player, () -> {
-                                            if (!player.isOnline()) return;
-                                            player.sendMessage(
-                                                    res.success ? "§a§l✔ §a" + res.message : "§c§l❌ §c" + res.message);
-                                            openEscrow(player);
-                                        });
-                                    });
-                                }
-                            } else {
-                                if (event.isLeftClick()) {
-                                    // Receiver refund request (return to sender)
-                                    escrowManager.refundEscrow(esc.id, player).thenAccept(res -> {
-                                        FoliaScheduler.runEntitySync(plugin, player, () -> {
-                                            if (!player.isOnline()) return;
-                                            player.sendMessage(
-                                                    res.success ? "§a§l✔ §a" + res.message : "§c§l❌ §c" + res.message);
-                                            openEscrow(player);
-                                        });
-                                    });
-                                }
-                            }
-                        }
+                        dispatchEscrowAction(player, esc, leftClick, escrowManager);
                         break;
                     }
                     listSlot++;
                 }
             });
         });
+    }
+
+    private void dispatchEscrowAction(Player player, EscrowDetails esc, boolean leftClick, EscrowManager escrowManager) {
+        if (!"PENDING".equalsIgnoreCase(esc.status)) {
+            return;
+        }
+        boolean isSender = esc.sender.equals(player.getUniqueId());
+        if (isSender) {
+            if (leftClick) {
+                escrowManager.releaseEscrow(esc.id, player).thenAccept(res -> {
+                    FoliaScheduler.runEntitySync(plugin, player, () -> {
+                        if (!player.isOnline()) return;
+                        player.sendMessage(res.success ? "§a§l✔ §a" + res.message : "§c§l❌ §c" + res.message);
+                        openEscrow(player);
+                    });
+                });
+            } else {
+                escrowManager.refundEscrow(esc.id, player).thenAccept(res -> {
+                    FoliaScheduler.runEntitySync(plugin, player, () -> {
+                        if (!player.isOnline()) return;
+                        player.sendMessage(res.success ? "§a§l✔ §a" + res.message : "§c§l❌ §c" + res.message);
+                        openEscrow(player);
+                    });
+                });
+            }
+        } else if (leftClick) {
+            escrowManager.refundEscrow(esc.id, player).thenAccept(res -> {
+                FoliaScheduler.runEntitySync(plugin, player, () -> {
+                    if (!player.isOnline()) return;
+                    player.sendMessage(res.success ? "§a§l✔ §a" + res.message : "§c§l❌ §c" + res.message);
+                    openEscrow(player);
+                });
+            });
+        }
     }
 }

@@ -18,6 +18,53 @@
 - **🎁 Cashback & Loyalty Tiers**: Automated purchase cashback and spending-based loyalty tiers (`VaultCashbackLoyaltyAPI`).
 - **🛡️ Memory Leak Proof**: Strict cache invalidation on player quit and complete thread pool shutdown on plugin disable.
 - **✨ Server-Ready QoL**: Zero-Redis SQL `/baltop` & placeholders fallback, shorthand amounts (`10k`, `2.5m`, `1b`), `/paytoggle` & large-transfer confirmations, plus configurable `starting-balance`, `max-balance`, and `min-balance` overdraft limits.
+- **🏪 Player Economy Suite**: Shared bank accounts, mailbox (offline payments), escrow trades, auctions, invoices, P2P currency order book, physical gifts, server lottery, staking, subscriptions/paydays, player corporations and a commodity stock market.
+- **🕵️ Security & Anti-Dupe**: Transaction firewall with spike detection & account freeze, atomic claims (mail, checks, escrow, shares), money-flow tracing, rollbacks and atomic economy snapshots.
+- **🖥️ GUI, i18n & Integrations**: Interactive GUI dashboard (`/vx menu`), English & French language files, PlaceholderAPI, Skript, Towny/Lands/Factions banks and Discord webhooks.
+
+---
+
+## 🚀 Installation & First Start
+
+1. Make sure your server runs **Java 21+** on Spigot, Paper, Purpur or Folia (`1.8.8` – `1.21+`).
+2. Drop `VaultX.jar` into `plugins/` (it provides the standard Vault `Economy` / `Permission` / `Chat` API, so **do not** run the original Vault alongside it).
+3. Start the server: `plugins/Vault/` is generated with `config.yml`, `gui.yml` and `lang/messages_en.yml` / `lang/messages_fr.yml`. An existing `plugins/VaultX/` folder is migrated automatically.
+4. Install an economy plugin if you want one, or use **VaultX Native** (built-in SQL storage, no extra plugin needed).
+5. Optional soft-dependencies: `PlaceholderAPI`, `LuckPerms`, `Skript`, Towny / Lands / Factions. No extra setup is required: VaultX detects them automatically.
+
+> **Reloading:** `/vx reload` (or `/vx admin reload`) reloads `config.yml`, language files, `gui.yml`, the firewall, dynamic pricing, pay settings and economy limits without a restart.
+
+---
+
+## ⚙️ Configuration (`plugins/Vault/config.yml`)
+
+| Section | What it controls |
+| :--- | :--- |
+| `modules` | Enable/disable each feature cleanly (`banks`, `loans`, `stocks`, `exchange`, `mailbox`, `escrow`, `checks`, `paydays`, `subscriptions`, `dynamic-pricing`, `blackmarket`, `discord`, `crypto`, `auctions`, `staking`, `credit`, `corporations`, `enterprise`, `gui`, `towny-hooks`, `invoices`, `lottery`, `orderbook`, `gifts`). Disabled modules register no tasks, listeners or commands. |
+| `economy` | RAM cache, `cache-ttl-ms`, `login-summary`, **`starting-balance`**, **`max-balance`**, **`min-balance`** (scalar or per-currency map; negative `min-balance` = overdraft). |
+| `pay` | `/pay` anti-spam: `min-amount`, `max-amount`, `cooldown-seconds`, `confirm-threshold`, `confirm-timeout-seconds`. |
+| `storage` / `redis` | Storage backend and cross-server sync (see below). |
+| `security` | Rate limiter, transaction firewall, spike detection, inflation alerts, Discord security webhook. |
+| `currency-exchange`, `central-bank`, `dynamic-pricing` | Exchange rates & symbols, forex fluctuation, interest, taxes, wealth tax, inflation engine. |
+| `banks`, `loans`, `checks`, `atms`, `escrow`, `mailbox`, `staking`, `auctions`, `corporations`, `lottery`, `paydays`, `subscriptions`, `stocks`, `crypto`, `blackmarket`, `milestones` | Per-feature limits, fees, intervals. |
+| `baltop`, `formatting`, `visuals`, `advanced` | Leaderboard filters, number formatting, actionbar/sounds, UUID cache, rich-list settings. |
+| `commands` | Rename any command, change aliases or permissions; `override-existing: false` keeps EssentialsX / CMI commands untouched (everything stays reachable via `/vx <sub>`). |
+| `discord`, `towns-lands-factions` | Webhooks, account linking, territory bank integration. |
+| `settings` | `language` (`en` or `fr`), update checker. |
+
+### 🗄️ Storage & Synchronization
+
+| Setting | Values | Notes |
+| :--- | :--- | :--- |
+| `storage.type` | `sqlite` (default), `mysql`, `mariadb`, `postgresql` | SQLite uses WAL mode; MySQL / PostgreSQL use a HikariCP pool. |
+| `storage.sync-provider` | `none`, `redis`, `postgresql` | Cross-server balance sync (`LISTEN / NOTIFY` for PostgreSQL). |
+| `redis.enabled` | `true` / `false` | Optional: **not required** for `/baltop`, `%vaultx_top_*%` and `%vaultx_rank%`, which fall back to an async SQL cache. |
+
+Migration helpers: `/vx migrate <sqlite-to-mysql|sqlite-to-postgres|essentials|playerpoints>`.
+
+### ⚠️ Known Limitations
+- The **Discord bot** (`discord.bot.*`) is not implemented yet: only **webhooks** and **account linking** are active.
+- `/baltop` entries come from a short-lived cache (refreshed every few seconds), so rankings may lag a moment behind live balances.
 
 ---
 
@@ -42,7 +89,7 @@ Add the JitPack repository and the `VaultX-API` dependency:
     <dependency>
         <groupId>com.github.Skytoone</groupId>
         <artifactId>VaultX-API</artifactId>
-        <version>1.1.7</version> <!-- Replace with desired tag or release version -->
+        <version>1.1.8</version> <!-- Replace with desired tag or release version -->
         <scope>provided</scope>
     </dependency>
 </dependencies>
@@ -57,7 +104,7 @@ repositories {
 }
 
 dependencies {
-    compileOnly 'com.github.Skytoone:VaultX-API:1.1.7'
+    compileOnly 'com.github.Skytoone:VaultX-API:1.1.8'
 }
 ```
 
@@ -811,6 +858,21 @@ public class CorporationExample {
 }
 ```
 
+### 37. Complete Events Reference (`net.milkbowl.vault.economy.events`)
+
+In addition to the core transaction events shown above (`VaultTransactionEvent`, `VaultPostTransactionEvent`, `VaultBalanceChangeEvent`, `VaultBankTransactionEvent`), VaultX fires the following specialized Bukkit events:
+
+| Event Class | Cancellable | Key Getters |
+| :--- | :---: | :--- |
+| `VaultBlackMarketLaunderEvent` | Yes | `getPlayer()`, `getDirtyAmount()` |
+| `VaultCryptoMineEvent` | No | `getPlayer()`, `getTokenSymbol()`, `getMinedAmount()`, `getDifficulty()` |
+| `VaultEscrowCreateEvent` | Yes | `getSender()`, `getReceiver()`, `getAmount()`, `getCurrency()`, `getTimeoutSec()` |
+| `VaultLoanStatusChangeEvent` | No | `getPlayer()`, `getLoanId()`, `getAmount()`, `getCurrency()`, `getStatus()` (`LoanStatus`) |
+| `VaultMilestoneReachedEvent` | No | `getPlayer()`, `getCurrency()`, `getMilestoneAmount()`, `getRewardCommand()` |
+| `VaultPlayerFreezeEvent` | Yes | `getPlayer()`, `getReason()` |
+| `VaultStockPriceChangeEvent` | No | `getStockSymbol()`, `getOldPrice()`, `getNewPrice()`, `getPercentageChange()` |
+| `VaultSubscriptionRenewEvent` | No | `getPlayer()`, `getSubscriptionId()`, `getCurrency()`, `getAmount()`, `isSuccess()` |
+
 ---
 
 ## 🔌 PlaceholderAPI Placeholders
@@ -819,16 +881,32 @@ VaultX automatically registers official Placeholders when `PlaceholderAPI` is in
 
 | Placeholder | Description | Example Output |
 | :--- | :--- | :--- |
+| `%vaultx_version%` | Installed VaultX plugin version | `1.1.8` |
 | `%vaultx_balance%` | Default currency balance | `1500.50` |
 | `%vaultx_balance_formatted%` | Formatted default currency balance | `$1,500.50` |
 | `%vaultx_balance_<currency>%` | Custom currency balance | `50.00` |
 | `%vaultx_balance_formatted_<currency>%` | Formatted balance with symbol | `1,500.50 💎` |
 | `%vaultx_symbol_<currency>%` | Configured currency symbol | `💎`, `🪙`, `$` |
 | `%vaultx_multiplier_<currency>%` | Active event multiplier | `2.00` |
-| `%vaultx_top_name_<rank>_<currency>%` | Leaderboard player name at rank (1-10) | `Notch` |
-| `%vaultx_top_balance_<rank>_<currency>%` | Leaderboard balance at rank (1-10) | `1,000,000.00` |
-| `%vaultx_dirty_money%` | Player dirty money balance | `250.00` |
+| `%vaultx_rank%` / `%vaultx_rank_<currency>%` | Player's leaderboard rank (`-` if unranked) | `3` |
+| `%vaultx_top_name_<rank>[_<currency>]%` | Leaderboard player name at rank (1-10) | `Notch` |
+| `%vaultx_top_balance_<rank>[_<currency>]%` | Leaderboard balance at rank (1-10) | `1,000,000.00` |
+| `%vaultx_top_balance_formatted_<rank>[_<currency>]%` | Formatted leaderboard balance with currency symbol | `$1,000,000.00` |
+| `%vaultx_dirty_money%` / `%vaultx_dirty_balance%` | Player dirty money balance | `250.00` |
+| `%vaultx_credit_score%` | Player credit score | `720` |
+| `%vaultx_crypto_balance_<crypto>%` | Player's balance for a crypto token | `1.2500` |
 | `%vaultx_stock_price_<commodity>%` | Real-time stock market price | `105.40` |
+| `%vaultx_lottery_pot%` / `%vaultx_lottery_pot_formatted%` | Current lottery jackpot (raw or formatted) | `$50,000.00` |
+| `%vaultx_lottery_tickets%` / `%vaultx_lottery_player_tickets%` | Total / player lottery tickets in current draw | `120` / `5` |
+| `%vaultx_invoices_pending%` | Number of pending incoming invoices | `2` |
+| `%vaultx_orderbook_count%` | Number of active P2P order book listings | `14` |
+| `%vaultx_inflation_multiplier[_<currency>]%` | Active inflation price multiplier | `1.15` |
+| `%vaultx_inflation_percent[_<currency>]%` | Inflation percentage above/below baseline | `+15.0%` |
+| `%vaultx_money_supply[_<currency>]%` | Total circulating supply for the currency | `5000000.00` |
+| `%vaultx_baseline_supply[_<currency>]%` | Configured baseline supply for inflation | `4000000.00` |
+| `%vaultx_dynamic_price_[formatted_]<base>[_<currency>]%` | Dynamic buy price scaled by inflation | `115.00` |
+| `%vaultx_dynamic_sell_price_[formatted_]<base>[_<currency>]%` | Dynamic sell price scaled by inflation | `57.50` |
+| `%vaultx_dynamic_tax_<base>[_<currency>]%` | Dynamic tax amount scaled by inflation | `11.50` |
 
 > **Tip:** All placeholders also accept the optional `eco_` prefix (e.g., `%vaultx_eco_balance%`).
 
@@ -857,28 +935,40 @@ command /mycurrencies:
 | `/vaultx` | Main plugin command & admin controls | `vault.use` | `/vx` |
 | `/vault-info` | Displays Vault & provider information | `vault.admin` | None |
 | `/vault-convert` | Converts data from one economy provider to another | `vault.admin` | None |
+| `/vx menu` | Open the main interactive Economy Hub GUI | `vault.command.menu` | None |
+| `/vx reload` | Reload plugin configuration and localization | `vault.admin` | `/vx admin reload` |
+| `/vx admin <tax\|treasury\|subvention\|bank\|stats\|report\|reload>` | Manage taxes, server treasury, subventions, banks & economy reports | `vault.admin` | `/vx eco`, `/vx economy` |
 | `/vaultx admin snapshot <create\|list\|rollback\|delete>` | Atomic snapshots & 1-click economy rollbacks | `vault.admin` | `/vx admin snapshot` |
 | `/vaultx admin export <transactions\|audits> [player\|all] [csv\|json]` | Export transaction/security logs to CSV or JSON | `vault.admin` | `/vx admin export` |
 | `/vaultx migrate <sqlite-to-mysql\|sqlite-to-postgres\|essentials\|playerpoints>` | Built-in economy & database migration assistant | `vault.admin` | `/vx import` |
+| `/vx analytics` | Open the Economy Analytics GUI | `vault.admin.analytics` | None |
+| `/vx booster` | Manage global economy multipliers & boosters | `vault.admin.booster` | `/vx boosters` |
+| `/vx stats` | View live server economy statistics | `vault.admin` | None |
+| `/vx report` | Generate an economy health & inflation report | `vault.admin` | None |
+| `/vx audit [player]` | View security audit & firewall alert logs | `vault.admin.audit` | `/vx logs` |
+| `/vx trace <player\|txId>` | Trace money flows and suspicious transfers | `vault.admin.trace` | `/vx moneyflow` |
+| `/vx rollback <txId\|player>` | Roll back flagged transactions or money flows | `vault.admin.rollback` | `/vx rb` |
+| `/vx payoffline <player> <amount> [currency]` | Queue an offline payout to a player's mailbox | `vault.admin.payoffline` | `/vx payout` |
 | `/money` | View your balances across currencies | `vault.command.money` | `/balance`, `/bal` |
 | `/pay <player> <amount> [currency]` | Pay another player (supports `10k`/`2.5m`/`1b`, confirmation prompt, cooldown & min/max limits) | `vault.command.pay` | None |
 | `/paytoggle` | Block or allow incoming `/pay` transfers (SQL-persisted; also `/pay toggle`) | `vault.command.paytoggle` | `/togglepay` |
-| `/baltop [currency] [page]` | View wealth leaderboard (Redis or SQL fallback without Redis) | `vault.top` | `/moneytop` |
+| `/baltop [currency] [page]` | View wealth leaderboard (Redis or SQL fallback without Redis) | `vault.top` | `/moneytop`, `/vx top`, `/vx rich` |
 | `/bank` | Manage shared group & town bank accounts | `vault.command.bank` | `/sharedbank` |
+| `/corp` | Create and manage player-owned corporations | `vault.command.corp` | `/vx corporation`, `/vx company` |
 | `/loan` | Access bank loans, credit scores & repayments | `vault.command.loan` | `/loans` |
 | `/mailbox` | Collect offline payments & mail notifications | `vault.command.mailbox` | `/mail` |
 | `/escrow` | Initiate secure third-party player trades | `vault.command.escrow` | None |
-| `/stocks` | View real-time commodities stock market | `vault.command.stocks` | `/stockmarket` |
-| `/exchange` | Convert between custom currencies | `vault.convert` | `/forex`, `/convert` |
+| `/stocks` | View real-time commodities stock market | `vault.command.stocks` | `/stockmarket`, `/vx bourse` |
+| `/exchange` | Convert between custom currencies | `vault.convert` / `vault.command.exchange` | `/forex`, `/convert` |
 | `/eco <give\|take\|set> <player> <amount> [currency]` | Admin economy management (`currency` defaults to `default`) | `vault.admin` | `/economy` |
 | `/eco <giveall\|takeall> <amount> [currency]` | Bulk give or take across all online players | `vault.admin` | `/vx admin giveall` |
 | `/eco reset <player\|*> [currency] [confirm]` | Reset one player or all SQL balances to `economy.starting-balance` | `vault.admin` | `/vx admin reset` |
 | `/check write <amount>` | Issue a physical bank check item | `vault.command.check` | `/cheque` |
 | `/payday` | Claim periodic group salary allowance | `vault.command.payday` | `/salary` |
-| `/transactions` | View personal transaction audit log | `vault.command.transactions` | `/tx`, `/history` |
+| `/transactions` | View personal transaction audit log | `vault.command.transactions` | `/tx`, `/history`, `/vx ledger` |
 | `/subscribe` | Manage recurring payments & rent | `vault.command.subscribe` | `/subscriptions` |
-| `/dynamicpricing` | View dynamic price scaling & inflation | `vault.admin` | `/dp`, `/dynamic` |
-| `/blackmarket` | Launder dirty money at the Black Market | `vault.command.blackmarket` | `/launder`, `/marchenoir` |
+| `/dynamicpricing` | View dynamic price scaling & inflation | `vault.admin` / `vault.command.dynamicpricing` | `/dp`, `/dynamic`, `/vx pricing` |
+| `/blackmarket` | Launder dirty money at the Black Market | `vault.command.blackmarket` | `/launder`, `/marchenoir`, `/vx dirty` |
 | `/discord` | Link your Minecraft account to Discord | `vault.command.discord` | `/linkdiscord` |
 | `/auction` | Create, bid on, and browse live auctions | `vault.command.auction` | None |
 | `/crypto` | Manage digital tokens & crypto wallets | `vault.command.crypto` | None |
@@ -889,7 +979,7 @@ command /mycurrencies:
 | `/orderbook [list\|sell\|fill\|cancel]` | Trade currencies P2P with escrow protection | `vault.command.exchange` | `/p2pexchange`, `/exchangemarket` |
 | `/gift <amount> [currency] [player]` | Create nominative or open physical gift packets | `vault.command.gift` | `/cadeau` |
 
-**Additional Permissions:** `vault.command.exchange` (use `/vx exchange`), `vault.firewall.bypass` (bypass transaction firewall checks), `vault.admin.rollback` (execute anti-dupe money-flow rollbacks), `vault.pay.bypass-toggle` (pay players with `/paytoggle` disabled), `vault.pay.bypass-cooldown` (bypass `/pay` cooldown).
+**Additional Permissions:** `vault.command.exchange` / `vault.exchange` (use `/vx exchange`), `vault.balance.top` (alias permission accepted for `/baltop`), `vault.command.dynamicpricing` (declared permission node for dynamic pricing), `vault.firewall.bypass` (bypass transaction firewall checks), `vault.admin.rollback` (execute anti-dupe money-flow rollbacks), `vault.pay.bypass-toggle` (pay players with `/paytoggle` disabled), `vault.pay.bypass-cooldown` (bypass `/pay` cooldown).
 
 ---
 

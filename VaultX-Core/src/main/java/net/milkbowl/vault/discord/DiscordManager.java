@@ -23,6 +23,7 @@ public class DiscordManager {
     private final Map<UUID, Long> lastCodeGenTime = new ConcurrentHashMap<>();
     private static final long RATE_LIMIT_MS = 60_000L; // 1 minute between code generations
     private static final int MAX_ACTIVE_CODES = 500; // Global cap to prevent memory DoS
+    private static final int MAX_LINKED_CACHE_SIZE = 10_000;
 
     public static class LinkCode {
         private final UUID playerUuid;
@@ -56,7 +57,14 @@ public class DiscordManager {
                 try {
                     Map<UUID, String> savedLinks = fm.loadAllDiscordLinks();
                     if (savedLinks != null && !savedLinks.isEmpty()) {
-                        linkedAccounts.putAll(savedLinks);
+                        for (Map.Entry<UUID, String> entry : savedLinks.entrySet()) {
+                            if (linkedAccounts.size() >= MAX_LINKED_CACHE_SIZE) {
+                                break;
+                            }
+                            if (entry.getKey() != null && entry.getValue() != null) {
+                                linkedAccounts.put(entry.getKey(), entry.getValue());
+                            }
+                        }
                     }
                 } catch (Exception ignored) {}
             });
@@ -117,15 +125,32 @@ public class DiscordManager {
         return code;
     }
 
+    private void evictLinkedAccountsIfNeeded(UUID incomingUuid) {
+        if (linkedAccounts.size() < MAX_LINKED_CACHE_SIZE || (incomingUuid != null && linkedAccounts.containsKey(incomingUuid))) {
+            return;
+        }
+        boolean hasServer = org.bukkit.Bukkit.getServer() != null;
+        var it = linkedAccounts.entrySet().iterator();
+        while (it.hasNext() && linkedAccounts.size() >= MAX_LINKED_CACHE_SIZE) {
+            Map.Entry<UUID, String> entry = it.next();
+            if (!hasServer || org.bukkit.Bukkit.getPlayer(entry.getKey()) == null) {
+                it.remove();
+            }
+        }
+    }
+
     public boolean linkAccount(String code, String discordTag) {
-        LinkCode linkCode = activeLinkCodes.get(code);
+        if (code == null || discordTag == null) {
+            return false;
+        }
+        LinkCode linkCode = activeLinkCodes.remove(code);
         if (linkCode == null || linkCode.isExpired()) {
             return false;
         }
         UUID playerUuid = linkCode.getPlayerUuid();
+        evictLinkedAccountsIfNeeded(playerUuid);
         linkedAccounts.put(playerUuid, discordTag);
-        activeLinkCodes.remove(code);
-        
+
         net.milkbowl.vault.redis.LocalFailoverManager fm = net.milkbowl.vault.Vault.getFailoverManager();
         if (fm != null) {
             fm.saveDiscordLink(playerUuid, discordTag);
@@ -136,11 +161,29 @@ public class DiscordManager {
     public void cleanupPlayer(UUID playerUuid) {
         if (playerUuid != null) {
             lastCodeGenTime.remove(playerUuid);
+            activeLinkCodes.entrySet().removeIf(entry ->
+                    entry.getValue().isExpired() && playerUuid.equals(entry.getValue().getPlayerUuid()));
         }
     }
 
     public String getLinkedDiscordTag(UUID playerUuid) {
-        return linkedAccounts.get(playerUuid);
+        if (playerUuid == null) {
+            return null;
+        }
+        String cached = linkedAccounts.get(playerUuid);
+        if (cached != null) {
+            return cached;
+        }
+        net.milkbowl.vault.redis.LocalFailoverManager fm = net.milkbowl.vault.Vault.getFailoverManager();
+        if (fm != null) {
+            String persisted = fm.getDiscordLink(playerUuid);
+            if (persisted != null) {
+                evictLinkedAccountsIfNeeded(playerUuid);
+                linkedAccounts.put(playerUuid, persisted);
+                return persisted;
+            }
+        }
+        return null;
     }
 
     public static String escapeJsonString(String input) {

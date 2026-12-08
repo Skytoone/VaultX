@@ -69,11 +69,7 @@ public class AdminStatsGUIView {
 
             CentralBankManager cb = Vault.getCentralBankManager();
             final String treasuryAccount = cb != null ? cb.getTreasuryAccount() : "tresor_public";
-            double cbBalanceVal = econ.bankBalance(treasuryAccount).balance;
-            if (cbBalanceVal == 0 && !econ.bankBalance(treasuryAccount).transactionSuccess()) {
-                cbBalanceVal = fm.getBankBalance(treasuryAccount);
-            }
-            final double cbBalance = cbBalanceVal;
+            final double dbCbBalance = fm.getBankBalance(treasuryAccount);
 
             final double bankLoansDebt = fm.getTotalBankLoansDebt();
             final double playerDebts = fm.getTotalPlayerDebts();
@@ -114,6 +110,11 @@ public class AdminStatsGUIView {
                     currSlot++;
                 }
 
+                double cbBalance = dbCbBalance;
+                var cbRes = econ.bankBalance(treasuryAccount);
+                if (cbRes != null && (cbRes.balance != 0 || cbRes.transactionSuccess())) {
+                    cbBalance = cbRes.balance;
+                }
                 String formattedCbBal = econ.format(cbBalance);
                 Map<String, String> cbReps = new HashMap<>();
                 cbReps.put("%treasury%", treasuryAccount);

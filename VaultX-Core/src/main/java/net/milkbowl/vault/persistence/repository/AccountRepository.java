@@ -372,6 +372,10 @@ public class AccountRepository {
         return discordLinkRepository.loadAllDiscordLinks();
     }
 
+    public String getDiscordLink(UUID uuid) {
+        return discordLinkRepository.getDiscordLink(uuid);
+    }
+
     public Map<UUID, Double> getTopBalances(String currency, int limit) {
         String query = "SELECT uuid, balance FROM custom_currency_balances WHERE currency = ? ORDER BY balance DESC LIMIT ?";
         return dbManager.executeDatabaseQuery(conn -> {

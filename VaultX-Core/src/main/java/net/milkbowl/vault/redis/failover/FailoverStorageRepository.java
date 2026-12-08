@@ -279,6 +279,38 @@ public class FailoverStorageRepository {
         });
     }
 
+    public void addPlayerStockSharesAtomic(UUID uuid, String commodity, double delta) {
+        if (uuid == null || commodity == null || delta <= 0.0) return;
+        String query;
+        if (dbManager.isMySQL()) {
+            query = "INSERT INTO player_stocks (uuid, commodity, shares) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE shares = shares + VALUES(shares)";
+        } else {
+            query = "INSERT INTO player_stocks (uuid, commodity, shares) VALUES (?, ?, ?) ON CONFLICT(uuid, commodity) DO UPDATE SET shares = player_stocks.shares + excluded.shares";
+        }
+        dbManager.executeDatabaseOperation(conn -> {
+            try (java.sql.PreparedStatement pstmt = conn.prepareStatement(query)) {
+                pstmt.setString(1, uuid.toString());
+                pstmt.setString(2, commodity.toLowerCase());
+                pstmt.setDouble(3, delta);
+                pstmt.executeUpdate();
+            }
+        }, "Failed to atomically add player stock shares");
+    }
+
+    public boolean deductPlayerStockSharesAtomic(UUID uuid, String commodity, double amount) {
+        if (uuid == null || commodity == null || amount <= 0.0) return false;
+        String query = "UPDATE player_stocks SET shares = shares - ? WHERE uuid = ? AND commodity = ? AND shares >= ?";
+        return dbManager.executeDatabaseQuery(conn -> {
+            try (java.sql.PreparedStatement pstmt = conn.prepareStatement(query)) {
+                pstmt.setDouble(1, amount);
+                pstmt.setString(2, uuid.toString());
+                pstmt.setString(3, commodity.toLowerCase());
+                pstmt.setDouble(4, amount);
+                return pstmt.executeUpdate() > 0;
+            }
+        }, false, "Failed to atomically deduct player stock shares");
+    }
+
     public List<StockPortfolioEntry> getPlayerPortfolio(UUID uuid) {
         String query = "SELECT commodity, shares FROM player_stocks WHERE uuid = ?";
         return dbManager.executeDatabaseQuery(conn -> {

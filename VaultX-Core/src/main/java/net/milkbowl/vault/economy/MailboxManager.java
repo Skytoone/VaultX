@@ -109,76 +109,187 @@ public class MailboxManager implements Listener {
             if (!fm.claimMailAtomic(record.id)) {
                 return false;
             }
-
-            String currency = record.currency != null ? record.currency.toLowerCase() : "default";
-            double amount = record.amount;
-
-            // Info-only mail (amount <= 0, e.g. auction/subscription alerts): mark read without calling depositPlayer(0)
-            if (amount <= 0.0 || Double.isNaN(amount) || Double.isInfinite(amount)) {
-                player.sendMessage(Vault.getMessage("commands.mailbox.dismissed-info",
-                        "&a&l[Mailbox] &7Message from &f%sender% &7marked as read.")
-                        .replace("%sender%", record.senderName != null ? record.senderName : "System"));
-                playSoundSafe(player, 1.0f, 1.0f, "ENTITY_EXPERIENCE_ORB_PICKUP", "ORB_PICKUP");
-                return true;
-            }
-
-            RegisteredServiceProvider<Economy> rsp = Bukkit.getServicesManager().getRegistration(Economy.class);
-            if (rsp == null) {
-                fm.unclaimMail(record.id);
-                return false;
-            }
-            Economy econ = rsp.getProvider();
-
-            EconomyResponse response;
-            if (currency.equals("default")) {
-                response = econ.depositPlayer(player, amount);
-            } else if (econ instanceof MultiCurrencyEconomy) {
-                response = ((MultiCurrencyEconomy) econ).depositCurrencyPlayer(player, currency, amount);
-            } else {
-                fm.unclaimMail(record.id);
-                player.sendMessage(Vault.getMessage("commands.mailbox.no-multicurrency", "&c&l[Mailbox] &cCannot claim this currency as multi-currency is not supported."));
-                return false;
-            }
-
-            if (response != null && response.transactionSuccess()) {
-                player.sendMessage(Vault.getMessage("commands.mailbox.claimed-one", "&a&l[Mailbox] &aYou claimed &e%amount% &7(%currency%) &asent by &f%sender%&a.")
-                        .replace("%amount%", econ.format(amount))
-                        .replace("%currency%", currency.toUpperCase())
-                        .replace("%sender%", record.senderName != null ? record.senderName : "System"));
-                playSoundSafe(player, 1.0f, 1.0f, "ENTITY_EXPERIENCE_ORB_PICKUP", "ORB_PICKUP");
-                return true;
-            } else {
-                fm.unclaimMail(record.id);
-                player.sendMessage(Vault.getMessage("commands.mailbox.claim-failed", "&c&l[Mailbox] &cClaim deposit failed: %error%")
-                        .replace("%error%", response != null && response.errorMessage != null ? response.errorMessage : "Unknown error"));
-                return false;
-            }
+            return depositClaimedMailSync(player, record, fm, false);
         } finally {
             claimingMailIds.remove(record.id);
         }
     }
 
     /**
-     * Claim all pending mail for a player.
+     * Asynchronously reserves a mail record in SQL before depositing on the player entity thread.
+     */
+    public void claimMailRecordAsync(Player player, MailRecord record, Runnable onCompleteSync) {
+        if (record == null || player == null) return;
+        net.milkbowl.vault.redis.LocalFailoverManager fm = Vault.getFailoverManager();
+        if (fm == null) return;
+        if (!claimingMailIds.add(record.id)) {
+            return;
+        }
+        net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
+            boolean handedToSync = false;
+            try {
+                if (!fm.claimMailAtomic(record.id)) {
+                    return;
+                }
+                handedToSync = true;
+                net.milkbowl.vault.util.FoliaScheduler.runEntitySync(plugin, player, () -> {
+                    boolean rollbackAsync = false;
+                    try {
+                        if (!player.isOnline()) {
+                            rollbackAsync = true;
+                            net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
+                                try {
+                                    fm.unclaimMail(record.id);
+                                } finally {
+                                    claimingMailIds.remove(record.id);
+                                }
+                            });
+                            return;
+                        }
+                        boolean success = depositClaimedMailSync(player, record, fm, true);
+                        if (!success) {
+                            rollbackAsync = true;
+                            net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
+                                try {
+                                    fm.unclaimMail(record.id);
+                                } finally {
+                                    claimingMailIds.remove(record.id);
+                                }
+                            });
+                        }
+                        if (onCompleteSync != null) {
+                            onCompleteSync.run();
+                        }
+                    } finally {
+                        if (!rollbackAsync) {
+                            claimingMailIds.remove(record.id);
+                        }
+                    }
+                });
+            } finally {
+                if (!handedToSync) {
+                    claimingMailIds.remove(record.id);
+                }
+            }
+        });
+    }
+
+    private boolean depositClaimedMailSync(Player player, MailRecord record, net.milkbowl.vault.redis.LocalFailoverManager fm, boolean deferUnclaim) {
+        String currency = record.currency != null ? record.currency.toLowerCase() : "default";
+        double amount = record.amount;
+
+        if (amount <= 0.0 || Double.isNaN(amount) || Double.isInfinite(amount)) {
+            player.sendMessage(Vault.getMessage("commands.mailbox.dismissed-info",
+                    "&a&l[Mailbox] &7Message from &f%sender% &7marked as read.")
+                    .replace("%sender%", record.senderName != null ? record.senderName : "System"));
+            playSoundSafe(player, 1.0f, 1.0f, "ENTITY_EXPERIENCE_ORB_PICKUP", "ORB_PICKUP");
+            return true;
+        }
+
+        RegisteredServiceProvider<Economy> rsp = Bukkit.getServicesManager().getRegistration(Economy.class);
+        if (rsp == null) {
+            if (!deferUnclaim) fm.unclaimMail(record.id);
+            return false;
+        }
+        Economy econ = rsp.getProvider();
+
+        EconomyResponse response;
+        if (currency.equals("default")) {
+            response = econ.depositPlayer(player, amount);
+        } else if (econ instanceof MultiCurrencyEconomy mc) {
+            response = mc.depositCurrencyPlayer(player, currency, amount);
+        } else {
+            if (!deferUnclaim) fm.unclaimMail(record.id);
+            player.sendMessage(Vault.getMessage("commands.mailbox.no-multicurrency", "&c&l[Mailbox] &cCannot claim this currency as multi-currency is not supported."));
+            return false;
+        }
+
+        if (response != null && response.transactionSuccess()) {
+            player.sendMessage(Vault.getMessage("commands.mailbox.claimed-one", "&a&l[Mailbox] &aYou claimed &e%amount% &7(%currency%) &asent by &f%sender%&a.")
+                    .replace("%amount%", econ.format(amount))
+                    .replace("%currency%", currency.toUpperCase())
+                    .replace("%sender%", record.senderName != null ? record.senderName : "System"));
+            playSoundSafe(player, 1.0f, 1.0f, "ENTITY_EXPERIENCE_ORB_PICKUP", "ORB_PICKUP");
+            return true;
+        } else {
+            if (!deferUnclaim) fm.unclaimMail(record.id);
+            player.sendMessage(Vault.getMessage("commands.mailbox.claim-failed", "&c&l[Mailbox] &cClaim deposit failed: %error%")
+                    .replace("%error%", response != null && response.errorMessage != null ? response.errorMessage : "Unknown error"));
+            return false;
+        }
+    }
+
+    /**
+     * Claim all pending mail for a player (reserves rows in async thread before depositing on entity thread).
      */
     public void claimAllMail(Player player) {
+        if (player == null) return;
         net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
+            net.milkbowl.vault.redis.LocalFailoverManager fm = Vault.getFailoverManager();
+            if (fm == null) return;
             List<MailRecord> pending = getPendingMail(player.getUniqueId());
             if (pending.isEmpty()) {
-                player.sendMessage(Vault.getMessage("commands.mailbox.empty-box", "&c&l[Mailbox] &cYou have no pending messages."));
+                net.milkbowl.vault.util.FoliaScheduler.runEntitySync(plugin, player, () -> {
+                    if (player.isOnline()) {
+                        player.sendMessage(Vault.getMessage("commands.mailbox.empty-box", "&c&l[Mailbox] &cYou have no pending messages."));
+                    }
+                });
+                return;
+            }
+
+            List<MailRecord> reserved = new java.util.ArrayList<>(pending.size());
+            for (MailRecord record : pending) {
+                if (claimingMailIds.add(record.id)) {
+                    if (fm.claimMailAtomic(record.id)) {
+                        reserved.add(record);
+                    } else {
+                        claimingMailIds.remove(record.id);
+                    }
+                }
+            }
+            if (reserved.isEmpty()) {
                 return;
             }
 
             net.milkbowl.vault.util.FoliaScheduler.runEntitySync(plugin, player, () -> {
-                int count = 0;
-                for (MailRecord record : pending) {
-                    if (claimMailRecord(player, record)) {
-                        count++;
+                List<Integer> toUnclaim = new java.util.ArrayList<>();
+                try {
+                    if (!player.isOnline()) {
+                        for (MailRecord rec : reserved) {
+                            toUnclaim.add(rec.id);
+                        }
+                        return;
                     }
-                }
-                if (count > 0) {
-                    player.sendMessage(Vault.getMessage("commands.mailbox.claimed-all", "&a&l[Mailbox] &aSuccessfully claimed &e%count% &atransaction(s)!")
-                            .replace("%count%", String.valueOf(count)));
+                    int count = 0;
+                    for (MailRecord record : reserved) {
+                        if (depositClaimedMailSync(player, record, fm, true)) {
+                            count++;
+                        } else {
+                            toUnclaim.add(record.id);
+                        }
+                    }
+                    if (count > 0) {
+                        player.sendMessage(Vault.getMessage("commands.mailbox.claimed-all", "&a&l[Mailbox] &aSuccessfully claimed &e%count% &atransaction(s)!")
+                                .replace("%count%", String.valueOf(count)));
+                    }
+                } finally {
+                    if (!toUnclaim.isEmpty()) {
+                        net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
+                            try {
+                                for (int id : toUnclaim) {
+                                    fm.unclaimMail(id);
+                                }
+                            } finally {
+                                for (MailRecord rec : reserved) {
+                                    claimingMailIds.remove(rec.id);
+                                }
+                            }
+                        });
+                    } else {
+                        for (MailRecord rec : reserved) {
+                            claimingMailIds.remove(rec.id);
+                        }
+                    }
                 }
             });
         });

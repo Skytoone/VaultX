@@ -477,6 +477,19 @@ public class AuditRepository {
         }, null, "Failed to get local escrow");
     }
 
+    public boolean transitionEscrowStatusAtomic(String id, String expectedStatus, String newStatus) {
+        if (id == null || expectedStatus == null || newStatus == null) return false;
+        String query = "UPDATE local_escrows SET status = ? WHERE id = ? AND UPPER(status) = UPPER(?)";
+        return dbManager.executeDatabaseQuery(conn -> {
+            try (PreparedStatement pstmt = conn.prepareStatement(query)) {
+                pstmt.setString(1, newStatus);
+                pstmt.setString(2, id);
+                pstmt.setString(3, expectedStatus);
+                return pstmt.executeUpdate() > 0;
+            }
+        }, false, "Failed to transition local escrow status atomically");
+    }
+
     public void deleteLocalEscrow(String id) {
         String query = "DELETE FROM local_escrows WHERE id = ?";
         dbManager.executeDatabaseOperation(conn -> {

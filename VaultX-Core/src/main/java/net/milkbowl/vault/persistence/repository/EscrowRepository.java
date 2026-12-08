@@ -62,6 +62,27 @@ public class EscrowRepository {
         return null;
     }
 
+    public boolean transitionEscrowStatusAtomic(String escrowId, String expectedStatus, String newStatus) {
+        if (failoverManager == null || !failoverManager.transitionEscrowStatusAtomic(escrowId, expectedStatus, newStatus)) {
+            return false;
+        }
+        VaultRedisManager redis = getRedisManager();
+        if (redis != null && redis.isOnline()) {
+            try (Jedis jedis = redis.getPool().getResource()) {
+                String key = "vaultx:escrows:" + escrowId;
+                if (jedis.exists(key)) {
+                    jedis.hset(key, "status", newStatus);
+                }
+                if (!"PENDING".equalsIgnoreCase(newStatus)) {
+                    jedis.zrem("vaultx:escrows_timeout", escrowId);
+                }
+            } catch (Exception e) {
+                plugin.getLogger().warning("[VaultX Escrow] Failed to update escrow status in Redis: " + e.getMessage());
+            }
+        }
+        return true;
+    }
+
     public void saveEscrow(String escrowId, UUID sender, UUID receiver, double amount, String currency, String status, long timeoutAt) {
         failoverManager.saveLocalEscrow(escrowId, sender, receiver, amount, currency, status, timeoutAt);
         VaultRedisManager redis = getRedisManager();

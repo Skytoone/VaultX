@@ -822,6 +822,7 @@ public class Vault extends JavaPlugin {
         if (serviceRegistry.getPaySettingsManager() != null) {
             serviceRegistry.getPaySettingsManager().reloadConfig();
         }
+        serviceRegistry.clearPlaceholderCaches();
         for (OptimizedEconomy econ : serviceRegistry.getWrappedEconomies()) {
             if (econ != null) {
                 econ.reloadLimitsConfig();

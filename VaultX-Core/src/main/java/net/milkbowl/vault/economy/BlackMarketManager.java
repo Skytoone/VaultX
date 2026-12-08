@@ -60,7 +60,12 @@ public class BlackMarketManager implements VaultBlackMarketAPI {
 
     private void saveDirtyBalance(UUID uuid, double amount) {
         net.milkbowl.vault.redis.LocalFailoverManager fm = net.milkbowl.vault.Vault.getFailoverManager();
-        if (fm != null && uuid != null) {
+        if (fm == null || uuid == null) {
+            return;
+        }
+        if (plugin != null && Bukkit.getServer() != null && Bukkit.getScheduler() != null) {
+            net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> fm.saveDirtyBalance(uuid, amount));
+        } else {
             fm.saveDirtyBalance(uuid, amount);
         }
     }

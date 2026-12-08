@@ -91,6 +91,7 @@ public class PluginBootstrap {
             net.milkbowl.vault.util.VaultPlaceholderExpansion expansion = new net.milkbowl.vault.util.VaultPlaceholderExpansion(plugin);
             expansion.register();
             plugin.getServer().getPluginManager().registerEvents(expansion, plugin);
+            Vault.getServiceRegistry().setPlaceholderCacheClearer(expansion::clearCaches);
         }
 
         if (org.bukkit.Bukkit.getPluginManager().isPluginEnabled("Skript")) {

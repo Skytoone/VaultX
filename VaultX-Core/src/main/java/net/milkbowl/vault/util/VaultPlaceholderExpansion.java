@@ -563,4 +563,12 @@ public class VaultPlaceholderExpansion extends PlaceholderExpansion implements L
 
         return null;
     }
+
+    public void clearCaches() {
+        cachedLeaderboards.clear();
+        leaderboardLastRefresh.clear();
+        leaderboardRefreshing.clear();
+        cachedCurrencies = null;
+        cachedEconomy = null;
+    }
 }

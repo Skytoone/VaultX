@@ -124,3 +124,18 @@ permissions:
   vault.command.corp:
     description: Allows creating and managing player corporations
     default: true
+  vault.command.menu:
+    description: Allows opening the interactive VaultX GUI dashboard
+    default: true
+  vault.admin.analytics:
+    description: Allows viewing economy analytics
+    default: op
+  vault.admin.audit:
+    description: Allows viewing transaction audit logs of any player
+    default: op
+  vault.admin.booster:
+    description: Allows activating event currency boosters
+    default: op
+  vault.admin.payoffline:
+    description: Allows sending offline payments through the mailbox
+    default: op

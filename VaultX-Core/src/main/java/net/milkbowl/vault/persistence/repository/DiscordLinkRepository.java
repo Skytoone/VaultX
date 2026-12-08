@@ -65,4 +65,20 @@ public class DiscordLinkRepository {
             return map;
         }, new HashMap<>(), "Failed to load Discord account links");
     }
+
+    public String getDiscordLink(UUID uuid) {
+        if (uuid == null) return null;
+        String query = "SELECT discord_tag FROM discord_accounts WHERE uuid = ?";
+        return dbManager.executeDatabaseQuery(conn -> {
+            try (PreparedStatement pstmt = conn.prepareStatement(query)) {
+                pstmt.setString(1, uuid.toString());
+                try (ResultSet rs = pstmt.executeQuery()) {
+                    if (rs.next()) {
+                        return rs.getString("discord_tag");
+                    }
+                }
+            }
+            return null;
+        }, null, "Failed to get Discord account link");
+    }
 }

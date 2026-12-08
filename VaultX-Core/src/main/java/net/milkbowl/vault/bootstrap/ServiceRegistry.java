@@ -64,6 +64,7 @@ public class ServiceRegistry {
     private net.milkbowl.vault.economy.CurrencyOrderBookManager currencyOrderBookManager;
     private net.milkbowl.vault.economy.GiftManager giftManager;
     private net.milkbowl.vault.economy.PaySettingsManager paySettingsManager;
+    private Runnable placeholderCacheClearer;
     private java.util.concurrent.ExecutorService sharedAsyncExecutor;
 
     private final List<OptimizedEconomy> wrappedEconomies = new java.util.concurrent.CopyOnWriteArrayList<>();
@@ -86,6 +87,16 @@ public class ServiceRegistry {
 
     public net.milkbowl.vault.economy.PaySettingsManager getPaySettingsManager() { return paySettingsManager; }
     public void setPaySettingsManager(net.milkbowl.vault.economy.PaySettingsManager paySettingsManager) { this.paySettingsManager = paySettingsManager; }
+
+    public void setPlaceholderCacheClearer(Runnable placeholderCacheClearer) {
+        this.placeholderCacheClearer = placeholderCacheClearer;
+    }
+
+    public void clearPlaceholderCaches() {
+        if (placeholderCacheClearer != null) {
+            placeholderCacheClearer.run();
+        }
+    }
 
     public void setFirewall(TransactionFirewall firewall) {
         this.firewall = firewall;
@@ -406,6 +417,7 @@ public class ServiceRegistry {
         if (currencyOrderBookManager != null) closeQuietly(plugin, "CurrencyOrderBookManager", currencyOrderBookManager::clear);
         if (giftManager != null) closeQuietly(plugin, "GiftManager", giftManager::clear);
         if (paySettingsManager != null) closeQuietly(plugin, "PaySettingsManager", paySettingsManager::clear);
+        if (placeholderCacheClearer != null) closeQuietly(plugin, "VaultPlaceholderExpansion", placeholderCacheClearer);
         if (failoverManager != null) closeQuietly(plugin, "LocalFailoverManager", failoverManager::close);
         if (firewall != null) closeQuietly(plugin, "TransactionFirewall", firewall::close);
 
@@ -445,6 +457,7 @@ public class ServiceRegistry {
         currencyOrderBookManager = null;
         giftManager = null;
         paySettingsManager = null;
+        placeholderCacheClearer = null;
         sharedAsyncExecutor = null;
     }
 

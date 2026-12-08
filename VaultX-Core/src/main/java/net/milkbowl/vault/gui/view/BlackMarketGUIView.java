@@ -26,10 +26,25 @@ public class BlackMarketGUIView {
     }
 
     public void openBlackMarket(Player player) {
-        if (Vault.getBlackMarketManager() == null) return;
         BlackMarketManager bm = Vault.getBlackMarketManager();
-        Economy econ = getEconomy();
+        if (bm == null) return;
 
+        if ("ITEM".equalsIgnoreCase(bm.getMode())) {
+            openBlackMarketSynced(player, bm, bm.getDirtyBalance(player));
+        } else {
+            net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
+                double dirty = bm.getDirtyBalance(player);
+                net.milkbowl.vault.util.FoliaScheduler.runEntitySync(plugin, player, () -> {
+                    if (player.isOnline()) {
+                        openBlackMarketSynced(player, bm, dirty);
+                    }
+                });
+            });
+        }
+    }
+
+    private void openBlackMarketSynced(Player player, BlackMarketManager bm, double dirty) {
+        Economy econ = getEconomy();
         String title = getGuiTitle("blackmarket", "§8§lMarché Noir - Blanchiment");
         int size = 27;
         YamlConfiguration guiCfg = Vault.getGuiConfig();
@@ -38,7 +53,6 @@ public class BlackMarketGUIView {
         }
         Inventory inv = Bukkit.createInventory(new GUIBlackMarketHolder(), size, title);
 
-        double dirty = bm.getDirtyBalance(player);
         double clean = econ != null ? econ.getBalance(player) : 0;
 
         Map<String, String> reps = new HashMap<>();

@@ -1,12 +1,16 @@
 package net.milkbowl.vault.util;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.Sound;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
@@ -53,6 +57,8 @@ public class VaultXGUI implements Listener {
     private final ExchangeGUIView exchangeView;
     private final EscrowGUIView escrowView;
     private final MailboxGUIView mailboxView;
+    private final Map<UUID, Long> lastClickMs = new ConcurrentHashMap<>();
+    private static final long CLICK_COOLDOWN_MS = 200L;
 
     public VaultXGUI(Plugin plugin) {
         this.plugin = plugin;
@@ -66,7 +72,9 @@ public class VaultXGUI implements Listener {
         this.escrowView = new EscrowGUIView(plugin);
         this.mailboxView = new MailboxGUIView(plugin);
 
-        Bukkit.getPluginManager().registerEvents(this, plugin);
+        if (plugin != null && Bukkit.getServer() != null && Bukkit.getPluginManager() != null) {
+            Bukkit.getPluginManager().registerEvents(this, plugin);
+        }
     }
 
     public void close() {
@@ -75,6 +83,8 @@ public class VaultXGUI implements Listener {
         mailboxView.clearAll();
         escrowView.clearAll();
         loansView.clearAll();
+        stocksView.clearAll();
+        lastClickMs.clear();
         org.bukkit.event.HandlerList.unregisterAll(this);
     }
 
@@ -87,72 +97,66 @@ public class VaultXGUI implements Listener {
             mailboxView.clearPlayer(uuid);
             escrowView.clearPlayer(uuid);
             loansView.clearPlayer(uuid);
+            stocksView.clearPlayer(uuid);
+            lastClickMs.remove(uuid);
         }
     }
 
     // --- CUSTOM HOLDERS FOR INVENTORY SECURITY ---
-    public static class GUIDashboardHolder implements InventoryHolder {
+    public interface VaultXGuiHolder extends InventoryHolder {
         @Override
-        public Inventory getInventory() {
+        default Inventory getInventory() {
             return null;
         }
     }
 
-    public static class GUIHistoryHolder implements InventoryHolder {
-        @Override
-        public Inventory getInventory() {
-            return null;
+    public static class GUIDashboardHolder implements VaultXGuiHolder {}
+
+    public static class GUIHistoryHolder implements VaultXGuiHolder {}
+
+    public static class GUIExchangeHolder implements VaultXGuiHolder {}
+
+    public static class GUIEscrowHolder implements VaultXGuiHolder {
+        private final Map<Integer, String> slotEscrowIds = new HashMap<>();
+
+        public void putEscrowId(int slot, String escrowId) {
+            if (escrowId != null) slotEscrowIds.put(slot, escrowId);
+        }
+
+        public String getEscrowId(int slot) {
+            return slotEscrowIds.get(slot);
         }
     }
 
-    public static class GUIExchangeHolder implements InventoryHolder {
-        @Override
-        public Inventory getInventory() {
-            return null;
+    public static class GUIMailboxHolder implements VaultXGuiHolder {
+        private final Map<Integer, net.milkbowl.vault.model.MailRecord> slotMails = new HashMap<>();
+
+        public void putMail(int slot, net.milkbowl.vault.model.MailRecord mail) {
+            if (mail != null) slotMails.put(slot, mail);
+        }
+
+        public net.milkbowl.vault.model.MailRecord getMail(int slot) {
+            return slotMails.get(slot);
         }
     }
 
-    public static class GUIEscrowHolder implements InventoryHolder {
-        @Override
-        public Inventory getInventory() {
-            return null;
+    public static class GUIStocksHolder implements VaultXGuiHolder {}
+
+    public static class GUILoansHolder implements VaultXGuiHolder {
+        private final Map<Integer, String> slotLoanIds = new HashMap<>();
+
+        public void putLoanId(int slot, String loanId) {
+            if (loanId != null) slotLoanIds.put(slot, loanId);
+        }
+
+        public String getLoanId(int slot) {
+            return slotLoanIds.get(slot);
         }
     }
 
-    public static class GUIMailboxHolder implements InventoryHolder {
-        @Override
-        public Inventory getInventory() {
-            return null;
-        }
-    }
+    public static class GUIAdminStatsHolder implements VaultXGuiHolder {}
 
-    public static class GUIStocksHolder implements InventoryHolder {
-        @Override
-        public Inventory getInventory() {
-            return null;
-        }
-    }
-
-    public static class GUILoansHolder implements InventoryHolder {
-        @Override
-        public Inventory getInventory() {
-            return null;
-        }
-    }
-
-    public static class GUIAdminStatsHolder implements InventoryHolder {
-        @Override
-        public Inventory getInventory() {
-            return null;
-        }
-    }
-
-    public static class GUIBlackMarketHolder implements InventoryHolder {
-        @Override
-        public Inventory getInventory() {
-            return null;
-        }
-    }
+    public static class GUIBlackMarketHolder implements VaultXGuiHolder {}
 
     // --- DELEGATED OPEN METHODS ---
     public void openDashboard(Player player) {
@@ -192,59 +196,45 @@ public class VaultXGUI implements Listener {
     }
 
     // --- INVENTORY DRAG EVENT HANDLER ---
-    @EventHandler
+    @EventHandler(priority = EventPriority.HIGHEST)
     public void onInventoryDrag(InventoryDragEvent event) {
-        InventoryHolder holder = event.getInventory().getHolder();
-        if (holder == null) return;
-
-        boolean matches = (holder instanceof GUIDashboardHolder ||
-                holder instanceof GUIHistoryHolder ||
-                holder instanceof GUIExchangeHolder ||
-                holder instanceof GUIEscrowHolder ||
-                holder instanceof GUIMailboxHolder ||
-                holder instanceof GUIStocksHolder ||
-                holder instanceof GUILoansHolder ||
-                holder instanceof GUIAdminStatsHolder ||
-                holder instanceof GUIBlackMarketHolder);
-
-        if (matches) {
+        if (event.getInventory() != null && event.getInventory().getHolder() instanceof VaultXGuiHolder) {
             event.setCancelled(true);
         }
     }
 
     // --- INVENTORY CLICK EVENT HANDLER ---
-    @EventHandler
+    @EventHandler(priority = EventPriority.HIGHEST)
     public void onInventoryClick(InventoryClickEvent event) {
-        InventoryHolder holder = event.getInventory().getHolder();
-        if (holder == null)
+        Inventory inv = event.getInventory();
+        if (inv == null) return;
+        InventoryHolder holder = inv.getHolder();
+        if (!(holder instanceof VaultXGuiHolder)) {
             return;
-
-        boolean matches = (holder instanceof GUIDashboardHolder ||
-                holder instanceof GUIHistoryHolder ||
-                holder instanceof GUIExchangeHolder ||
-                holder instanceof GUIEscrowHolder ||
-                holder instanceof GUIMailboxHolder ||
-                holder instanceof GUIStocksHolder ||
-                holder instanceof GUILoansHolder ||
-                holder instanceof GUIAdminStatsHolder ||
-                holder instanceof GUIBlackMarketHolder);
-
-        if (!matches)
-            return;
+        }
 
         event.setCancelled(true); // Complete exploit protection!
 
         // Ignore clicks outside or in the player's bottom inventory (avoids InventoryView 1.21 interface binary incompatibility)
         int slot = event.getRawSlot();
-        if (slot < 0 || slot >= event.getInventory().getSize())
+        if (slot < 0 || slot >= inv.getSize())
             return;
 
-        if (!(event.getWhoClicked() instanceof Player))
+        if (!(event.getWhoClicked() instanceof Player player))
             return;
-        Player player = (Player) event.getWhoClicked();
 
         if (event.getCurrentItem() == null || event.getCurrentItem().getType() == Material.AIR)
             return;
+
+        long now = System.currentTimeMillis();
+        Long lastClick = lastClickMs.get(player.getUniqueId());
+        if (lastClick != null && (now - lastClick) < CLICK_COOLDOWN_MS) {
+            return;
+        }
+        if (lastClickMs.size() > 2048) {
+            lastClickMs.entrySet().removeIf(e -> (now - e.getValue()) > CLICK_COOLDOWN_MS * 10);
+        }
+        lastClickMs.put(player.getUniqueId(), now);
 
         // Sound feedback (cached Sound enum)
         if (CLICK_SOUND != null) {
@@ -264,14 +254,14 @@ public class VaultXGUI implements Listener {
             historyView.handleClick(player, slot, this);
         } else if (holder instanceof GUIExchangeHolder) {
             exchangeView.handleClick(player, slot, event, this);
-        } else if (holder instanceof GUIEscrowHolder) {
-            escrowView.handleClick(player, slot, event, this);
-        } else if (holder instanceof GUIMailboxHolder) {
-            mailboxView.handleClick(player, slot, this);
+        } else if (holder instanceof GUIEscrowHolder escrowHolder) {
+            escrowView.handleClick(player, slot, event, escrowHolder, this);
+        } else if (holder instanceof GUIMailboxHolder mailboxHolder) {
+            mailboxView.handleClick(player, slot, mailboxHolder, this);
         } else if (holder instanceof GUIStocksHolder) {
             stocksView.handleClick(player, slot, event, this);
-        } else if (holder instanceof GUILoansHolder) {
-            loansView.handleClick(player, slot, event, this);
+        } else if (holder instanceof GUILoansHolder loansHolder) {
+            loansView.handleClick(player, slot, event, loansHolder, this);
         }
     }
 }

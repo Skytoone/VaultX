@@ -14,6 +14,19 @@ Le format est basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
   - Ajout de `economy.starting-balance` (solde de départ à la première connexion), `economy.max-balance` (plafond de solde) et `economy.min-balance` (découvert autorisé), configurables globalement ou par devise (`EconomyLimitsConfig`, `OptimizedEconomy`).
   - Devise désormais optionnelle (défaut `default`) sur `/eco give|take|set <joueur> <montant> [devise]`, et ajout des commandes `/eco giveall <montant> [devise]`, `/eco takeall <montant> [devise]` et `/eco reset <joueur|*> [devise] [confirm]` (`AdminSubCommand`, `AdminAccountHandler`, `AccountRepository`).
 
+### Corrections — Sécurité, Concurrence & Performance (Audit)
+- **Anti-duplication & Concurrence (`EscrowManager`, `StockExchangeManager`, `StocksGUIView`, `FailoverStorageRepository`)** :
+  - Transition atomique des escrows (`UPDATE local_escrows SET status = ? WHERE id = ? AND status = ?`) via `transitionEscrowStatusAtomic`, et garde anti-concurrence `startingEscrows` sur `startEscrow`.
+  - Verrouillage par commodité (`Semaphore`) et mises à jour atomiques SQL des parts d'actions (`addPlayerStockSharesAtomic` / `deductPlayerStockSharesAtomic`) sur `StockExchangeManager` et `StocksGUIView` (avec `try/finally` garanti et verrou par banque pour respecter le plafond de 100 actions).
+  - Paiement des dividendes (`StockExchangeManager#payDividends`) désormais précédé du retrait bancaire effectif (avec remboursement automatique si un dépôt joueur échoue).
+- **Sécurité & Cohérence des GUIs (`VaultXGUI`, `MailboxGUIView`, `EscrowGUIView`, `LoansGUIView`, `StocksGUIView`)** :
+  - Interface unifiée `VaultXGuiHolder`, listeners en `EventPriority.HIGHEST`, cooldown anti-spam de 200 ms par joueur, liaison directe slot → ID dans les `InventoryHolder` paginés (évite les décalages lors d'une expiration/arrivée) et formatage de dates thread-safe via `DateTimeFormatter`.
+- **Suppression des blocages Main Thread & Appels Bukkit Async** :
+  - Persistance/publication asynchrone sur `ExchangeRateManager#saveRate` et `BlackMarketManager#saveDirtyBalance` ; ouverture asynchrone de `BlackMarketGUIView`.
+  - Réservation SQL atomique asynchrone dans `MailboxManager#claimMailRecordAsync` et `claimAllMail` avant le passage sur le thread joueur, et correction des appels Bukkit async dans `EscrowManager` (`hasPermission`, `ConsoleSender`), `StocksGUIView` (`ItemMeta`, `bankBalance`) et `AdminStatsGUIView` (`bankBalance`).
+- **Fuites mémoire (`DiscordManager`, `BankEconomyService`, `AuctionManager`, `StocksGUIView`, `LoansGUIView`, `VaultPlaceholderExpansion`)** :
+  - Consommation atomique des codes Discord (`activeLinkCodes.remove`), plafonnement des caches (`linkedAccounts`, `bankBalances` sans mise en cache des banques inexistantes à `0.0`, `pendingClaimItems`), nettoyage complet des verrous GUI au quit/shutdown et ajout de `VaultPlaceholderExpansion#clearCaches()`.
+
 ## [1.1.8] - 2026-12-07
 
 ### Ajouts — Fonctionnalités In-Game

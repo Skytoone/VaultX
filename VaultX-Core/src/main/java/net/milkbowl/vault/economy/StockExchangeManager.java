@@ -101,7 +101,21 @@ public class StockExchangeManager implements VaultStockAPI {
                 if (totalDividends <= 0.0)
                     continue;
 
-                double paidFromBank = 0.0;
+                double exactPayout = 0.0;
+                for (BankShareholderRecord record : entry.getValue()) {
+                    double dividend = totalDividends * (record.shares / 100.0);
+                    if (dividend > 0.0) {
+                        exactPayout += dividend;
+                    }
+                }
+                if (exactPayout <= 0.0)
+                    continue;
+
+                EconomyResponse bankWithdrawRes = econ.bankWithdraw(bankName, exactPayout);
+                if (bankWithdrawRes == null || !bankWithdrawRes.transactionSuccess()) {
+                    continue;
+                }
+
                 for (BankShareholderRecord record : entry.getValue()) {
                     double dividend = totalDividends * (record.shares / 100.0);
                     if (dividend <= 0.0)
@@ -112,7 +126,7 @@ public class StockExchangeManager implements VaultStockAPI {
                     Player p = Bukkit.getPlayer(record.uuid);
                     net.milkbowl.vault.util.FoliaScheduler.runEntitySync(plugin, p != null ? p : op.getPlayer(), () -> {
                         EconomyResponse depRes = econ.depositPlayer(op, dividend);
-                        if (depRes.transactionSuccess()) {
+                        if (depRes != null && depRes.transactionSuccess()) {
                             final double finalDividend = dividend;
                             final String finalBank = bankName;
                             if (failoverManager != null) {
@@ -128,19 +142,18 @@ public class StockExchangeManager implements VaultStockAPI {
                                         .replace("%amount%", econ.format(dividend))
                                         .replace("%bank%", bankName));
                             }
+                        } else {
+                            // Refund undelivered dividend back to bank so no money vanishes
+                            econ.bankDeposit(bankName, dividend);
                         }
                     });
-                    paidFromBank += dividend;
-                }
-
-                if (paidFromBank > 0.0) {
-                    econ.bankWithdraw(bankName, paidFromBank);
                 }
             }
         });
     }
 
     private final java.util.Set<String> activeShareTransactions = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final Map<String, java.util.concurrent.Semaphore> commodityLocks = new java.util.concurrent.ConcurrentHashMap<>();
 
     @Override
     public double getCommodityPrice(String commodity) {
@@ -236,6 +249,26 @@ public class StockExchangeManager implements VaultStockAPI {
         future.whenComplete((res, ex) -> activeShareTransactions.remove(lockKey));
 
         net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
+            java.util.concurrent.Semaphore sem = commodityLocks.computeIfAbsent(comm, k -> new java.util.concurrent.Semaphore(1, true));
+            boolean acquired = false;
+            try {
+                acquired = sem.tryAcquire(2, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+            }
+            if (!acquired) {
+                future.complete(false);
+                return;
+            }
+            final boolean[] released = new boolean[1];
+            Runnable releaseSem = () -> {
+                if (!released[0]) {
+                    released[0] = true;
+                    sem.release();
+                }
+            };
+            future.whenComplete((r, ex) -> releaseSem.run());
+
             try {
                 double price = failoverManager.getCommodityPrice(comm);
                 if (price <= 0.0) {
@@ -265,8 +298,7 @@ public class StockExchangeManager implements VaultStockAPI {
                         if (wRes.transactionSuccess()) {
                             net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
                                 try {
-                                    double currentShares = failoverManager.getPlayerStockShares(player.getUniqueId(), comm);
-                                    failoverManager.updatePlayerStockShares(player.getUniqueId(), comm, currentShares + shares);
+                                    failoverManager.addPlayerStockSharesAtomic(player.getUniqueId(), comm, shares);
                                     failoverManager.updateCommodityPrice(comm, newPrice);
                                     net.milkbowl.vault.util.FoliaScheduler.runSync(plugin, () -> {
                                         Bukkit.getPluginManager().callEvent(new VaultStockPriceChangeEvent(comm, price, newPrice));
@@ -307,10 +339,29 @@ public class StockExchangeManager implements VaultStockAPI {
         future.whenComplete((res, ex) -> activeShareTransactions.remove(lockKey));
 
         net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
+            java.util.concurrent.Semaphore sem = commodityLocks.computeIfAbsent(comm, k -> new java.util.concurrent.Semaphore(1, true));
+            boolean acquired = false;
+            try {
+                acquired = sem.tryAcquire(2, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+            }
+            if (!acquired) {
+                future.complete(false);
+                return;
+            }
+            final boolean[] released = new boolean[1];
+            Runnable releaseSem = () -> {
+                if (!released[0]) {
+                    released[0] = true;
+                    sem.release();
+                }
+            };
+            future.whenComplete((r, ex) -> releaseSem.run());
+
             try {
                 double price = failoverManager.getCommodityPrice(comm);
-                double currentShares = failoverManager.getPlayerStockShares(player.getUniqueId(), comm);
-                if (price <= 0.0 || currentShares < shares) {
+                if (price <= 0.0) {
                     future.complete(false);
                     return;
                 }
@@ -328,8 +379,11 @@ public class StockExchangeManager implements VaultStockAPI {
                     future.complete(false);
                     return;
                 }
-                // Deduct shares BEFORE depositing money to prevent duplication if DB fails
-                failoverManager.updatePlayerStockShares(player.getUniqueId(), comm, Math.max(0.0, currentShares - shares));
+                // Atomically deduct shares in DB BEFORE depositing money to prevent double-spend/duplication
+                if (!failoverManager.deductPlayerStockSharesAtomic(player.getUniqueId(), comm, shares)) {
+                    future.complete(false);
+                    return;
+                }
                 failoverManager.updateCommodityPrice(comm, newPrice);
 
                 net.milkbowl.vault.util.FoliaScheduler.runEntitySync(plugin, player, () -> {
@@ -344,21 +398,25 @@ public class StockExchangeManager implements VaultStockAPI {
                             });
                             future.complete(true);
                         } else {
-                            // Rollback shares and price on deposit failure
+                            // Rollback shares and price before releasing the commodity semaphore via future completion
                             net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
-                                double nowShares = failoverManager.getPlayerStockShares(player.getUniqueId(), comm);
-                                failoverManager.updatePlayerStockShares(player.getUniqueId(), comm, nowShares + shares);
-                                failoverManager.updateCommodityPrice(comm, price);
+                                try {
+                                    failoverManager.addPlayerStockSharesAtomic(player.getUniqueId(), comm, shares);
+                                    failoverManager.updateCommodityPrice(comm, price);
+                                } finally {
+                                    future.complete(false);
+                                }
                             });
-                            future.complete(false);
                         }
                     } catch (Exception e) {
                         net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
-                            double nowShares = failoverManager.getPlayerStockShares(player.getUniqueId(), comm);
-                            failoverManager.updatePlayerStockShares(player.getUniqueId(), comm, nowShares + shares);
-                            failoverManager.updateCommodityPrice(comm, price);
+                            try {
+                                failoverManager.addPlayerStockSharesAtomic(player.getUniqueId(), comm, shares);
+                                failoverManager.updateCommodityPrice(comm, price);
+                            } finally {
+                                future.completeExceptionally(e);
+                            }
                         });
-                        future.completeExceptionally(e);
                     }
                 });
             } catch (Exception e) {

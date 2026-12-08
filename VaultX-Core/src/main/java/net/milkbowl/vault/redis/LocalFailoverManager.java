@@ -280,6 +280,10 @@ public class LocalFailoverManager {
         return replayEngine.getLocalEscrow(id);
     }
 
+    public boolean transitionEscrowStatusAtomic(String id, String expectedStatus, String newStatus) {
+        return getAuditRepository().transitionEscrowStatusAtomic(id, expectedStatus, newStatus);
+    }
+
     public void deleteLocalEscrow(String id) {
         replayEngine.deleteLocalEscrow(id);
     }
@@ -334,6 +338,14 @@ public class LocalFailoverManager {
 
     public void updatePlayerStockShares(UUID uuid, String commodity, double shares) {
         storageRepository.updatePlayerStockShares(uuid, commodity, shares);
+    }
+
+    public void addPlayerStockSharesAtomic(UUID uuid, String commodity, double delta) {
+        storageRepository.addPlayerStockSharesAtomic(uuid, commodity, delta);
+    }
+
+    public boolean deductPlayerStockSharesAtomic(UUID uuid, String commodity, double amount) {
+        return storageRepository.deductPlayerStockSharesAtomic(uuid, commodity, amount);
     }
 
     public List<StockPortfolioEntry> getPlayerPortfolio(UUID uuid) {
@@ -530,6 +542,10 @@ public class LocalFailoverManager {
 
     public Map<UUID, String> loadAllDiscordLinks() {
         return getAccountRepository().loadAllDiscordLinks();
+    }
+
+    public String getDiscordLink(UUID uuid) {
+        return getAccountRepository().getDiscordLink(uuid);
     }
 
     public Map<UUID, Double> getTopBalances(String currency, int limit) {
