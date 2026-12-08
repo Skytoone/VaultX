@@ -53,6 +53,17 @@ public class AdminSubCommand implements SubCommand {
             return true;
         }
 
+        if (args.length >= 2 && args[1].equalsIgnoreCase("reload")) {
+            if (parent.getPlugin() instanceof net.milkbowl.vault.Vault vaultPlugin) {
+                vaultPlugin.reloadAll();
+            } else if (parent.getPlugin() != null) {
+                parent.getPlugin().reloadConfig();
+            }
+            sender.sendMessage(parent.getMsg("commands.admin.reload-success",
+                    "§a§l✔ [VaultX] §aConfiguration, languages, GUI, and firewall reloaded!"));
+            return true;
+        }
+
         Economy econ = parent.getEconomy();
         if (econ == null) {
             sender.sendMessage(parent.getMsg("general.economy-not-found", "§cNo economy provider registered!"));
@@ -96,6 +107,15 @@ public class AdminSubCommand implements SubCommand {
             securityHandler.handleExport(sender, args);
             return true;
         }
+        if (action.equals("giveall")) {
+            return accountHandler.handleGiveAll(sender, args);
+        }
+        if (action.equals("takeall")) {
+            return accountHandler.handleTakeAll(sender, args);
+        }
+        if (action.equals("reset")) {
+            return accountHandler.handleReset(sender, args);
+        }
 
         if (args.length < 3) {
             sender.sendMessage(parent.getMsg("commands.admin.usage-full",
@@ -130,6 +150,9 @@ public class AdminSubCommand implements SubCommand {
             suggestions.add("give");
             suggestions.add("take");
             suggestions.add("set");
+            suggestions.add("giveall");
+            suggestions.add("takeall");
+            suggestions.add("reset");
             suggestions.add("freeze");
             suggestions.add("unfreeze");
             suggestions.add("bank");
@@ -138,39 +161,69 @@ public class AdminSubCommand implements SubCommand {
             suggestions.add("snapshot");
             suggestions.add("stats");
             suggestions.add("report");
+            suggestions.add("reload");
             return suggestions.stream().filter(s -> s.startsWith(args[1].toLowerCase())).collect(Collectors.toList());
         } else if (args.length == 3) {
-            if (args[1].equalsIgnoreCase("export")) {
+            String sub = args[1].toLowerCase();
+            if (sub.equals("export")) {
                 return Arrays.asList("transactions", "audits").stream().filter(s -> s.startsWith(args[2].toLowerCase())).collect(Collectors.toList());
             }
-            if (args[1].equalsIgnoreCase("stats")) {
+            if (sub.equals("stats")) {
                 return Collections.emptyList();
             }
-            if (args[1].equalsIgnoreCase("report")) {
+            if (sub.equals("report")) {
                 return Arrays.asList("1", "7", "30").stream().filter(s -> s.startsWith(args[2].toLowerCase())).collect(Collectors.toList());
             }
-            if (args[1].equalsIgnoreCase("audit")) {
+            if (sub.equals("giveall") || sub.equals("takeall")) {
+                return Arrays.asList("100", "1k", "10k", "100k", "1m").stream()
+                        .filter(s -> s.startsWith(args[2].toLowerCase()))
+                        .collect(Collectors.toList());
+            }
+            if (sub.equals("audit")) {
                 List<String> options = Bukkit.getOnlinePlayers().stream().map(Player::getName).collect(Collectors.toList());
                 options.add("all");
                 return options.stream().filter(name -> name.toLowerCase().startsWith(args[2].toLowerCase())).collect(Collectors.toList());
             }
-            if (args[1].equalsIgnoreCase("bank")) {
+            if (sub.equals("bank")) {
                 return Arrays.asList("delete", "addmember", "removemember").stream().filter(s -> s.startsWith(args[2].toLowerCase())).collect(Collectors.toList());
             }
-            return Bukkit.getOnlinePlayers().stream().map(Player::getName).filter(name -> name.toLowerCase().startsWith(args[2].toLowerCase())).collect(Collectors.toList());
+            List<String> options = Bukkit.getOnlinePlayers().stream().map(Player::getName).collect(Collectors.toList());
+            if (sub.equals("reset")) {
+                options.add("*");
+            }
+            return options.stream().filter(name -> name.toLowerCase().startsWith(args[2].toLowerCase())).collect(Collectors.toList());
         } else if (args.length == 4) {
-            if (args[1].equalsIgnoreCase("freeze")) {
+            String sub = args[1].toLowerCase();
+            if (sub.equals("freeze")) {
                 return Arrays.asList("Duplication_abuse", "Suspicious_activity").stream().filter(s -> s.toLowerCase().startsWith(args[3].toLowerCase())).collect(Collectors.toList());
             }
-            if (args[1].equalsIgnoreCase("bank")) {
+            if (sub.equals("bank")) {
                 net.milkbowl.vault.redis.LocalFailoverManager fm = net.milkbowl.vault.Vault.getFailoverManager();
                 if (fm != null) {
                     return fm.loadAllBanks().keySet().stream().filter(s -> s.toLowerCase().startsWith(args[3].toLowerCase())).collect(Collectors.toList());
                 }
             }
-            return Arrays.asList("10", "100", "1000");
-        } else if (args.length == 5 && econ != null) {
-            return parent.getCurrencies(econ).stream().filter(s -> s.toLowerCase().startsWith(args[4].toLowerCase())).collect(Collectors.toList());
+            if ((sub.equals("giveall") || sub.equals("takeall") || sub.equals("reset")) && econ != null) {
+                List<String> opts = new ArrayList<>(parent.getCurrencies(econ));
+                if (sub.equals("reset") && args[2].equalsIgnoreCase("*")) {
+                    opts.add("confirm");
+                }
+                return opts.stream().filter(s -> s.toLowerCase().startsWith(args[3].toLowerCase())).collect(Collectors.toList());
+            }
+            String prefix = args[3].toLowerCase();
+            return Arrays.asList("100", "1k", "10k", "100k", "1m").stream()
+                    .filter(s -> s.toLowerCase().startsWith(prefix))
+                    .collect(Collectors.toList());
+        } else if (args.length == 5) {
+            String sub = args[1].toLowerCase();
+            if (sub.equals("reset") && args[2].equalsIgnoreCase("*")) {
+                return Collections.singletonList("confirm").stream()
+                        .filter(s -> s.startsWith(args[4].toLowerCase()))
+                        .collect(Collectors.toList());
+            }
+            if (econ != null) {
+                return parent.getCurrencies(econ).stream().filter(s -> s.toLowerCase().startsWith(args[4].toLowerCase())).collect(Collectors.toList());
+            }
         }
         return Collections.emptyList();
     }

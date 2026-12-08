@@ -30,7 +30,7 @@ public class VaultXCommand implements CommandExecutor, TabCompleter {
     }
 
     public double parsePositiveDouble(String input) throws NumberFormatException {
-        double val = Double.parseDouble(input);
+        double val = net.milkbowl.vault.util.MoneyMath.parseAmount(input);
         if (val <= 0 || Double.isNaN(val) || Double.isInfinite(val)) {
             throw new NumberFormatException("Must be positive");
         }
@@ -38,11 +38,15 @@ public class VaultXCommand implements CommandExecutor, TabCompleter {
     }
 
     public double parseNonNegativeDouble(String input) throws NumberFormatException {
-        double val = Double.parseDouble(input);
+        double val = net.milkbowl.vault.util.MoneyMath.parseAmount(input);
         if (val < 0 || Double.isNaN(val) || Double.isInfinite(val)) {
             throw new NumberFormatException("Must be non-negative");
         }
         return val;
+    }
+
+    public double parseSignedDouble(String input) throws NumberFormatException {
+        return net.milkbowl.vault.util.MoneyMath.parseAmount(input);
     }
 
     private final Map<String, SubCommand> subCommandMap = new ConcurrentHashMap<>();
@@ -68,6 +72,7 @@ public class VaultXCommand implements CommandExecutor, TabCompleter {
     private void registerDefaultSubCommands() {
         registerSubCommand(new net.milkbowl.vault.command.subcommands.BalanceSubCommand(this));
         registerSubCommand(new net.milkbowl.vault.command.subcommands.PaySubCommand(this));
+        registerSubCommand(new net.milkbowl.vault.command.subcommands.PayToggleSubCommand(this));
         registerSubCommand(new net.milkbowl.vault.command.subcommands.TopSubCommand(this));
         if (net.milkbowl.vault.Vault.isModuleEnabled("banks"))
             registerSubCommand(new net.milkbowl.vault.command.subcommands.BankSubCommand(this));
@@ -114,6 +119,7 @@ public class VaultXCommand implements CommandExecutor, TabCompleter {
         registerSubCommand(new net.milkbowl.vault.command.subcommands.PayOfflineSubCommand(this));
         registerSubCommand(new net.milkbowl.vault.command.subcommands.StatsSubCommand(this));
         registerSubCommand(new net.milkbowl.vault.command.subcommands.ReportSubCommand(this));
+        registerSubCommand(new net.milkbowl.vault.command.subcommands.ReloadSubCommand(this));
         if (net.milkbowl.vault.Vault.isModuleEnabled("gui"))
             registerSubCommand(new net.milkbowl.vault.command.subcommands.MenuSubCommand(this));
         if (net.milkbowl.vault.Vault.isModuleEnabled("invoices"))

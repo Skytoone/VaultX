@@ -42,18 +42,18 @@ public class GiftSubCommand implements SubCommand {
     @Override
     public boolean execute(CommandSender sender, String label, String[] args) {
         if (!(sender instanceof Player player)) {
-            sender.sendMessage("§cOnly players can create physical gift packets.");
+            sender.sendMessage(Vault.getMessage("commands.gift.only-players", "§cOnly players can create physical gift packets."));
             return true;
         }
         GiftManager manager = Vault.getServiceRegistry() != null ? Vault.getServiceRegistry().getGiftManager() : null;
         MultiCurrencyEconomy econ = Vault.getPrimaryEconomy();
         if (manager == null || econ == null) {
-            player.sendMessage("§cGift service is currently unavailable.");
+            player.sendMessage(Vault.getMessage("commands.gift.unavailable", "§cGift service is currently unavailable."));
             return true;
         }
 
         if (args.length < 2) {
-            player.sendMessage("§eUsage: /gift <amount> [currency] [recipientPlayer] [note...]");
+            player.sendMessage(Vault.getMessage("commands.gift.usage", "§eUsage: /gift <amount> [currency] [recipientPlayer] [note...]"));
             return true;
         }
 
@@ -61,7 +61,7 @@ public class GiftSubCommand implements SubCommand {
         try {
             amount = root.parsePositiveDouble(args[1]);
         } catch (NumberFormatException e) {
-            player.sendMessage("§cInvalid gift amount.");
+            player.sendMessage(Vault.getMessage("commands.gift.invalid-amount", "§cInvalid gift amount."));
             return true;
         }
 
@@ -70,7 +70,11 @@ public class GiftSubCommand implements SubCommand {
         int noteStart = 3;
         if (args.length >= 4 && !"-".equals(args[3])) {
             Player online = Bukkit.getPlayerExact(args[3]);
-            recipient = online != null ? online : Bukkit.getOfflinePlayer(args[3]);
+            recipient = online != null ? online : root.resolvePlayerFast(args[3]);
+            if (recipient == null || (!net.milkbowl.vault.util.UUIDCache.hasPlayedBeforeFast(recipient) && !recipient.isOnline())) {
+                player.sendMessage(Vault.getMessage("general.player-not-found", "§cPlayer not found."));
+                return true;
+            }
             noteStart = 4;
         } else if (args.length >= 4) {
             noteStart = 4;
@@ -81,7 +85,7 @@ public class GiftSubCommand implements SubCommand {
 
         GiftManager.GiftRecord record = manager.createGiftRecord(player, recipient, currency, amount, note, econ);
         if (record == null) {
-            player.sendMessage("§c[VaultX Gift] Insufficient funds or invalid parameters.");
+            player.sendMessage(Vault.getMessage("commands.gift.create-failed", "§c[VaultX Gift] Insufficient funds or invalid parameters."));
             return true;
         }
 
@@ -90,8 +94,16 @@ public class GiftSubCommand implements SubCommand {
         if (!leftover.isEmpty()) {
             leftover.values().forEach(item -> player.getWorld().dropItemNaturally(player.getLocation(), item));
         }
-        player.sendMessage("§d[VaultX Gift] §aCreated gift packet #" + record.giftId()
-                + (recipient != null && recipient.getName() != null ? " §7(Exclusive for §b" + recipient.getName() + "§7)" : "") + "§a!");
+        if (recipient != null && recipient.getName() != null) {
+            player.sendMessage(Vault.getMessage("commands.gift.created-exclusive",
+                            "§d[VaultX Gift] §aCreated gift packet #%id% §7(Exclusive for §b%player%§7)§a!")
+                    .replace("%id%", record.giftId())
+                    .replace("%player%", recipient.getName()));
+        } else {
+            player.sendMessage(Vault.getMessage("commands.gift.created",
+                            "§d[VaultX Gift] §aCreated gift packet #%id%!")
+                    .replace("%id%", record.giftId()));
+        }
         return true;
     }
 

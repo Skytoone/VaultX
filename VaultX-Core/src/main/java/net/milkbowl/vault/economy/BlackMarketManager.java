@@ -16,6 +16,7 @@ import net.milkbowl.vault.util.StripedLock;
 
 public class BlackMarketManager implements VaultBlackMarketAPI {
 
+    private static final int MAX_DIRTY_CACHE_SIZE = 5000;
     private final Plugin plugin;
     private final SecureRandom random = new SecureRandom();
     private final Map<UUID, Double> dirtyBalances = new ConcurrentHashMap<>();
@@ -24,6 +25,31 @@ public class BlackMarketManager implements VaultBlackMarketAPI {
 
     private java.util.concurrent.locks.ReentrantLock getPlayerLock(UUID uuid) {
         return stripedLock.getLock(uuid);
+    }
+
+    private void evictDirtyCacheIfNeeded(UUID incomingUuid) {
+        if (dirtyBalances.size() < MAX_DIRTY_CACHE_SIZE || (incomingUuid != null && dirtyBalances.containsKey(incomingUuid))) {
+            return;
+        }
+        boolean hasServer = Bukkit.getServer() != null;
+        var it = dirtyBalances.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<UUID, Double> entry = it.next();
+            if (!hasServer || Bukkit.getPlayer(entry.getKey()) == null) {
+                saveDirtyBalance(entry.getKey(), entry.getValue());
+                it.remove();
+            }
+        }
+        if (dirtyBalances.size() >= MAX_DIRTY_CACHE_SIZE) {
+            int toRemove = Math.max(1, MAX_DIRTY_CACHE_SIZE / 4);
+            var trimIt = dirtyBalances.entrySet().iterator();
+            while (trimIt.hasNext() && toRemove > 0) {
+                Map.Entry<UUID, Double> entry = trimIt.next();
+                saveDirtyBalance(entry.getKey(), entry.getValue());
+                trimIt.remove();
+                toRemove--;
+            }
+        }
     }
 
     public BlackMarketManager(Plugin plugin) {
@@ -45,6 +71,11 @@ public class BlackMarketManager implements VaultBlackMarketAPI {
 
     private double getOrLoadDirtyBalance(UUID uuid) {
         if (uuid == null) return 0.0;
+        Double existing = dirtyBalances.get(uuid);
+        if (existing != null) {
+            return existing;
+        }
+        evictDirtyCacheIfNeeded(uuid);
         return dirtyBalances.computeIfAbsent(uuid, k -> {
             net.milkbowl.vault.redis.LocalFailoverManager fm = net.milkbowl.vault.Vault.getFailoverManager();
             return fm != null ? fm.loadDirtyBalanceForPlayer(k) : 0.0;
@@ -79,6 +110,7 @@ public class BlackMarketManager implements VaultBlackMarketAPI {
         lock.lock();
         try {
             double val = Math.max(0.0, amount);
+            evictDirtyCacheIfNeeded(player.getUniqueId());
             dirtyBalances.put(player.getUniqueId(), val);
             saveDirtyBalance(player.getUniqueId(), val);
         } finally {

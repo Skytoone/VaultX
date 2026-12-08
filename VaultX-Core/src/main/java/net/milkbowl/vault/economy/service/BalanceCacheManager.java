@@ -226,34 +226,46 @@ public class BalanceCacheManager {
     }
 
     public void warmCache(UUID uuid, Economy delegate, List<String> supportedCurrencies) {
-        if (!useCache)
+        if (!useCache || uuid == null)
             return;
         long now = System.currentTimeMillis();
         OfflinePlayer op = Bukkit.getOfflinePlayer(uuid);
+        Map<String, CacheEntry> playerMap = balanceCache.computeIfAbsent(uuid, k -> new ConcurrentHashMap<>());
 
-        double defaultBal = (delegate != null) ? delegate.getBalance(op) : getNativeDefaultBalance(uuid);
-        balanceCache.computeIfAbsent(uuid, k -> new ConcurrentHashMap<>()).put("default",
-                new CacheEntry(defaultBal, now));
-        offlineBalanceCache.computeIfAbsent(uuid, k -> new ConcurrentHashMap<>()).put("default",
-                new CacheEntry(defaultBal, now));
-
-        for (String currency : supportedCurrencies) {
-            if (!currency.equalsIgnoreCase("default")) {
-                double bal;
-                if (delegate instanceof MultiCurrencyEconomy) {
-                    bal = ((MultiCurrencyEconomy) delegate).getCurrencyBalance(op, currency);
-                } else {
-                    VaultRedisManager redis = VaultRedisManager.getInstance();
-                    if (redis != null) {
-                        bal = redis.getCustomCurrencyBalance(uuid, currency);
-                    } else {
-                        bal = net.milkbowl.vault.Vault.getFailoverManager().getCustomCurrencyBalance(uuid, currency);
-                    }
+        // Batch-fetch storage balances once when native storage is needed (avoids N+1 Redis/SQL roundtrips)
+        Map<String, Double> storageBalances = null;
+        if (delegate == null || !(delegate instanceof MultiCurrencyEconomy)) {
+            VaultRedisManager redis = VaultRedisManager.getInstance();
+            if (redis != null) {
+                storageBalances = redis.getAllCustomCurrencyBalances(uuid);
+            } else {
+                var fm = net.milkbowl.vault.Vault.getFailoverManager();
+                if (fm != null) {
+                    storageBalances = fm.getAllCustomCurrencyBalances(uuid);
                 }
-                balanceCache.computeIfAbsent(uuid, k -> new ConcurrentHashMap<>()).put(currency.toLowerCase(),
-                        new CacheEntry(bal, now));
-                offlineBalanceCache.computeIfAbsent(uuid, k -> new ConcurrentHashMap<>()).put(currency.toLowerCase(),
-                        new CacheEntry(bal, now));
+            }
+        }
+
+        double defaultBal = (delegate != null)
+                ? delegate.getBalance(op)
+                : (storageBalances != null ? storageBalances.getOrDefault("default", 0.0) : getNativeDefaultBalance(uuid));
+        playerMap.put("default", new CacheEntry(defaultBal, now));
+
+        if (supportedCurrencies != null) {
+            for (String currency : supportedCurrencies) {
+                if (currency == null || currency.equalsIgnoreCase("default")) {
+                    continue;
+                }
+                String currKey = currency.toLowerCase();
+                double bal;
+                if (delegate instanceof MultiCurrencyEconomy multi) {
+                    bal = multi.getCurrencyBalance(op, currency);
+                } else if (storageBalances != null) {
+                    bal = storageBalances.getOrDefault(currKey, 0.0);
+                } else {
+                    bal = resolveStorageBalance(uuid, currency);
+                }
+                playerMap.put(currKey, new CacheEntry(bal, now));
             }
         }
     }
@@ -262,13 +274,15 @@ public class BalanceCacheManager {
         if (player == null)
             return;
         if (useCache) {
+            UUID uuid = player.getUniqueId();
             String curr = currency == null ? "default" : currency.toLowerCase();
             long now = System.currentTimeMillis();
             if (player.isOnline()) {
-                balanceCache.computeIfAbsent(player.getUniqueId(), k -> new ConcurrentHashMap<>()).put(curr,
+                balanceCache.computeIfAbsent(uuid, k -> new ConcurrentHashMap<>()).put(curr,
                         new CacheEntry(newBalance, now));
             } else {
-                offlineBalanceCache.computeIfAbsent(player.getUniqueId(), k -> new ConcurrentHashMap<>()).put(curr,
+                evictOfflineCacheIfNeeded(uuid, now);
+                offlineBalanceCache.computeIfAbsent(uuid, k -> new ConcurrentHashMap<>()).put(curr,
                         new CacheEntry(newBalance, now));
             }
         }
@@ -290,9 +304,7 @@ public class BalanceCacheManager {
                 balanceCache.computeIfAbsent(uuid, k -> new ConcurrentHashMap<>()).put(curr,
                         new CacheEntry(newBalance, now));
             } else {
-                if (offlineBalanceCache.size() >= MAX_OFFLINE_CACHE_SIZE && !offlineBalanceCache.containsKey(uuid)) {
-                    offlineBalanceCache.clear();
-                }
+                evictOfflineCacheIfNeeded(uuid, now);
                 offlineBalanceCache.computeIfAbsent(uuid, k -> new ConcurrentHashMap<>()).put(curr,
                         new CacheEntry(newBalance, now));
             }
@@ -326,16 +338,22 @@ public class BalanceCacheManager {
         return onlineCacheTtlMs;
     }
 
+    public boolean hasStorageBackend() {
+        return VaultRedisManager.getInstance() != null || net.milkbowl.vault.Vault.getFailoverManager() != null;
+    }
+
     /**
      * Résout le solde depuis Redis ou le LocalFailoverManager.
      * Remplace le bloc Redis/Failover copié ~6× dans OptimizedEconomy.
      */
     public double resolveStorageBalance(UUID uuid, String currency) {
+        if (uuid == null) return 0.0;
         VaultRedisManager redis = VaultRedisManager.getInstance();
         if (redis != null) {
             return redis.getCustomCurrencyBalance(uuid, currency);
         }
-        return net.milkbowl.vault.Vault.getFailoverManager().getCustomCurrencyBalance(uuid, currency);
+        var fm = net.milkbowl.vault.Vault.getFailoverManager();
+        return fm != null ? fm.getCustomCurrencyBalance(uuid, currency) : 0.0;
     }
 
     /**
@@ -386,16 +404,49 @@ public class BalanceCacheManager {
             recordMiss();
             double bal = fetcher.get();
             if (bal == 0.0 && !hasPlayedBefore) {
-                if (negativeAccountCache.size() >= MAX_NEGATIVE_CACHE_SIZE && !negativeAccountCache.containsKey(uuid)) {
-                    negativeAccountCache.clear();
-                }
+                evictNegativeCacheIfNeeded(uuid, now);
                 negativeAccountCache.put(uuid, now + NEGATIVE_CACHE_TTL_MS);
             }
-            if (offlineBalanceCache.size() >= MAX_OFFLINE_CACHE_SIZE && !offlineBalanceCache.containsKey(uuid)) {
-                offlineBalanceCache.clear();
-            }
+            evictOfflineCacheIfNeeded(uuid, now);
             offlineBalanceCache.computeIfAbsent(uuid, k -> new ConcurrentHashMap<>()).put(curr, new CacheEntry(bal, now));
             return bal;
+        }
+    }
+
+    void evictOfflineCacheIfNeeded(UUID incomingUuid, long now) {
+        if (offlineBalanceCache.size() < MAX_OFFLINE_CACHE_SIZE || offlineBalanceCache.containsKey(incomingUuid)) {
+            return;
+        }
+        offlineBalanceCache.entrySet().removeIf(entry -> {
+            Map<String, CacheEntry> inner = entry.getValue();
+            if (inner == null || inner.isEmpty()) return true;
+            inner.entrySet().removeIf(e -> (now - e.getValue().timestamp()) > OFFLINE_CACHE_TTL_MS);
+            return inner.isEmpty();
+        });
+        if (offlineBalanceCache.size() >= MAX_OFFLINE_CACHE_SIZE) {
+            int toRemove = Math.max(1, MAX_OFFLINE_CACHE_SIZE / 4);
+            var it = offlineBalanceCache.keySet().iterator();
+            while (it.hasNext() && toRemove > 0) {
+                it.next();
+                it.remove();
+                toRemove--;
+            }
+        }
+    }
+
+    void evictNegativeCacheIfNeeded(UUID incomingUuid, long now) {
+        if (negativeAccountCache.size() < MAX_NEGATIVE_CACHE_SIZE || negativeAccountCache.containsKey(incomingUuid)) {
+            return;
+        }
+        negativeAccountCache.values().removeIf(expiry -> now > expiry);
+        if (negativeAccountCache.size() >= MAX_NEGATIVE_CACHE_SIZE) {
+            int toRemove = Math.max(1, MAX_NEGATIVE_CACHE_SIZE / 4);
+            var it = negativeAccountCache.keySet().iterator();
+            while (it.hasNext() && toRemove > 0) {
+                it.next();
+                it.remove();
+                toRemove--;
+            }
         }
     }
 
@@ -422,6 +473,12 @@ public class BalanceCacheManager {
             }
         }
         return result;
+    }
+
+    public void clearAllBalanceCaches() {
+        balanceCache.clear();
+        offlineBalanceCache.clear();
+        negativeAccountCache.clear();
     }
 
     public void shutdown() {

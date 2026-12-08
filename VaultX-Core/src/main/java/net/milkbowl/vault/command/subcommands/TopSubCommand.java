@@ -71,25 +71,55 @@ public class TopSubCommand implements SubCommand {
         }
 
         net.milkbowl.vault.redis.VaultRedisManager redis = net.milkbowl.vault.redis.VaultRedisManager.getInstance();
-        if (redis == null) {
-            sender.sendMessage(parent.getMsg("commands.top.redis-not-enabled",
-                    "§c§l[VaultX] §cRedis is not enabled. Wealth leaderboard is unavailable."));
+        if (redis != null && redis.isOnline()) {
+            List<net.milkbowl.vault.redis.VaultRedisManager.LeaderboardEntry> leaderboard = redis.getLeaderboard(currency);
+            renderLeaderboard(sender, econ, currency, page, leaderboard);
             return true;
         }
 
-        List<net.milkbowl.vault.redis.VaultRedisManager.LeaderboardEntry> leaderboard = redis.getLeaderboard(currency);
-        List<String> excluded = parent.getPlugin().getConfig().getStringList("baltop.excluded-accounts");
+        net.milkbowl.vault.redis.LocalFailoverManager fm = net.milkbowl.vault.Vault.getFailoverManager();
+        if (fm == null) {
+            sender.sendMessage(parent.getMsg("commands.top.unavailable",
+                    "§c§l[VaultX] §cWealth leaderboard storage is currently unavailable."));
+            return true;
+        }
+
+        int maxTracked = 100;
+        if (parent.getPlugin() != null && parent.getPlugin().getConfig() != null) {
+            maxTracked = Math.max(100, parent.getPlugin().getConfig().getInt("advanced.global-rich-list.max-tracked-players", 100));
+        }
+        final String targetCurrency = currency;
+        final int finalPage = page;
+        final int fetchLimit = maxTracked;
+        parent.runAsync(() -> {
+            List<net.milkbowl.vault.redis.VaultRedisManager.LeaderboardEntry> entries =
+                    fm.getLocalLeaderboard(targetCurrency, fetchLimit);
+            parent.runSync(() -> renderLeaderboard(sender, econ, targetCurrency, finalPage, entries));
+        });
+        return true;
+    }
+
+    private void renderLeaderboard(CommandSender sender, Economy econ, String currency, int page,
+                                   List<net.milkbowl.vault.redis.VaultRedisManager.LeaderboardEntry> rawLeaderboard) {
+        List<net.milkbowl.vault.redis.VaultRedisManager.LeaderboardEntry> leaderboard =
+                rawLeaderboard != null ? new java.util.ArrayList<>(rawLeaderboard) : Collections.emptyList();
+
+        List<String> excluded = (parent.getPlugin() != null && parent.getPlugin().getConfig() != null)
+                ? parent.getPlugin().getConfig().getStringList("baltop.excluded-accounts")
+                : Collections.emptyList();
         if (excluded != null && !excluded.isEmpty()) {
             List<String> lowerExcluded = excluded.stream().map(String::toLowerCase)
                     .collect(Collectors.toList());
-            leaderboard = leaderboard.stream().filter(e -> e != null && !lowerExcluded.contains(e.name.toLowerCase()))
+            leaderboard = leaderboard.stream()
+                    .filter(e -> e != null && e.name != null && !lowerExcluded.contains(e.name.toLowerCase()))
                     .collect(Collectors.toList());
         }
 
-        boolean hideVanished = parent.getPlugin().getConfig().getBoolean("baltop.hide-vanished-players", true);
+        boolean hideVanished = parent.getPlugin() == null || parent.getPlugin().getConfig() == null
+                || parent.getPlugin().getConfig().getBoolean("baltop.hide-vanished-players", true);
         if (hideVanished) {
             leaderboard = leaderboard.stream().filter(e -> {
-                if (e == null) return false;
+                if (e == null || e.name == null) return false;
                 Player p = Bukkit.getPlayerExact(e.name);
                 if (p != null) {
                     for (org.bukkit.metadata.MetadataValue meta : p.getMetadata("vanished")) {
@@ -103,7 +133,7 @@ public class TopSubCommand implements SubCommand {
         if (leaderboard.isEmpty()) {
             sender.sendMessage(parent.getMsg("commands.top.no-data", "§e§l[VaultX Rich List] §cNo data found for currency '%currency%'.")
                     .replace("%currency%", currency));
-            return true;
+            return;
         }
 
         int pageSize = 10;
@@ -142,11 +172,27 @@ public class TopSubCommand implements SubCommand {
                 .replace("%page%", String.valueOf(page))
                 .replace("%max%", String.valueOf(maxPages)));
         sender.sendMessage(divider);
-        return true;
     }
 
     @Override
     public List<String> tabComplete(CommandSender sender, String label, String[] args) {
+        if (args.length == 2) {
+            List<String> options = new java.util.ArrayList<>();
+            Economy econ = parent.getEconomy();
+            if (econ != null) {
+                options.addAll(parent.getCurrencies(econ));
+            }
+            options.add("1");
+            options.add("2");
+            options.add("3");
+            String prefix = args[1].toLowerCase();
+            return options.stream().filter(s -> s.toLowerCase().startsWith(prefix)).collect(Collectors.toList());
+        } else if (args.length == 3) {
+            String prefix = args[2].toLowerCase();
+            return Arrays.asList("1", "2", "3").stream()
+                    .filter(s -> s.startsWith(prefix))
+                    .collect(Collectors.toList());
+        }
         return Collections.emptyList();
     }
 }

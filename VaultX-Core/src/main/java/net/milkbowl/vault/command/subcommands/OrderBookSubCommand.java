@@ -43,7 +43,7 @@ public class OrderBookSubCommand implements SubCommand {
                 : null;
         MultiCurrencyEconomy econ = Vault.getPrimaryEconomy();
         if (manager == null || econ == null) {
-            sender.sendMessage("§cOrder book service is currently unavailable.");
+            sender.sendMessage(Vault.getMessage("commands.orderbook.unavailable", "§cOrder book service is currently unavailable."));
             return true;
         }
 
@@ -51,19 +51,25 @@ public class OrderBookSubCommand implements SubCommand {
         if ("list".equals(sub)) {
             var orders = manager.getActiveOrders();
             if (orders.isEmpty()) {
-                sender.sendMessage("§7No active P2P currency orders.");
+                sender.sendMessage(Vault.getMessage("commands.orderbook.empty", "§7No active P2P currency orders."));
                 return true;
             }
-            sender.sendMessage("§6§lP2P Currency Order Book:");
+            sender.sendMessage(Vault.getMessage("commands.orderbook.header", "§6§lP2P Currency Order Book:"));
             for (var o : orders) {
-                sender.sendMessage(String.format("§e#%s §f%s §7sells §a%.2f %s §7for §e%.2f %s §8[/orderbook fill %s]",
-                        o.orderId(), o.sellerName(), o.sellAmount(), o.sellCurrency(), o.buyAmount(), o.buyCurrency(), o.orderId()));
+                sender.sendMessage(Vault.getMessage("commands.orderbook.entry",
+                                "§e#%id% §f%seller% §7sells §a%sellAmount% %sellCurrency% §7for §e%buyAmount% %buyCurrency% §8[/orderbook fill %id%]")
+                        .replace("%id%", o.orderId())
+                        .replace("%seller%", o.sellerName())
+                        .replace("%sellAmount%", String.format("%.2f", o.sellAmount()))
+                        .replace("%sellCurrency%", o.sellCurrency())
+                        .replace("%buyAmount%", String.format("%.2f", o.buyAmount()))
+                        .replace("%buyCurrency%", o.buyCurrency()));
             }
             return true;
         }
 
         if (!(sender instanceof Player player)) {
-            sender.sendMessage("§cOnly players can trade on the order book.");
+            sender.sendMessage(Vault.getMessage("commands.orderbook.only-players", "§cOnly players can trade on the order book."));
             return true;
         }
 
@@ -75,12 +81,15 @@ public class OrderBookSubCommand implements SubCommand {
                 String buyCurr = args[5];
                 var order = manager.createOrder(player, sellCurr, sellAmt, buyCurr, buyAmt, econ);
                 if (order != null) {
-                    player.sendMessage("§a[VaultX OrderBook] Created order #" + order.orderId() + "!");
+                    player.sendMessage(Vault.getMessage("commands.orderbook.create-success",
+                                    "§a[VaultX OrderBook] Created order #%id%!")
+                            .replace("%id%", order.orderId()));
                 } else {
-                    player.sendMessage("§c[VaultX OrderBook] Could not create order (check balance and currencies).");
+                    player.sendMessage(Vault.getMessage("commands.orderbook.create-failed",
+                            "§c[VaultX OrderBook] Could not create order (check balance and currencies)."));
                 }
             } catch (NumberFormatException e) {
-                player.sendMessage("§cInvalid amounts.");
+                player.sendMessage(Vault.getMessage("commands.orderbook.invalid-amounts", "§cInvalid amounts."));
             }
             return true;
         }
@@ -98,14 +107,16 @@ public class OrderBookSubCommand implements SubCommand {
         if ("cancel".equals(sub) && args.length >= 3) {
             EconomyResponse res = manager.cancelOrder(player, args[2], econ);
             if (res.transactionSuccess()) {
-                player.sendMessage("§e[VaultX OrderBook] Order cancelled and funds refunded.");
+                player.sendMessage(Vault.getMessage("commands.orderbook.cancel-success",
+                        "§e[VaultX OrderBook] Order cancelled and funds refunded."));
             } else {
                 player.sendMessage("§c[VaultX OrderBook] " + res.errorMessage);
             }
             return true;
         }
 
-        sender.sendMessage("§eUsage: /orderbook list | sell <amt> <curr> <forAmt> <forCurr> | fill <id> | cancel <id>");
+        sender.sendMessage(Vault.getMessage("commands.orderbook.usage",
+                "§eUsage: /orderbook list | sell <amt> <curr> <forAmt> <forCurr> | fill <id> | cancel <id>"));
         return true;
     }
 

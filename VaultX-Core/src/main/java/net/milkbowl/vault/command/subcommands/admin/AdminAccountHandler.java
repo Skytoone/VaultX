@@ -5,10 +5,15 @@ import net.milkbowl.vault.command.VaultXCommand;
 import net.milkbowl.vault.economy.Economy;
 import net.milkbowl.vault.economy.EconomyResponse;
 import net.milkbowl.vault.economy.MultiCurrencyEconomy;
+import net.milkbowl.vault.economy.OptimizedEconomy;
+import net.milkbowl.vault.util.MoneyMath;
+import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Player;
 
 import java.util.Arrays;
+import java.util.Collection;
 
 public class AdminAccountHandler {
 
@@ -145,7 +150,7 @@ public class AdminAccountHandler {
     }
 
     public boolean handleGiveTakeSet(CommandSender sender, String action, OfflinePlayer target, String targetName, String[] args) {
-        if (args.length < 5) {
+        if (args.length < 4) {
             sender.sendMessage(parent.getMsg("commands.admin.usage-give-take-set",
                     "§cUsage: /vaultx admin [give/take/set] [player] [amount] [currency]"));
             return true;
@@ -153,17 +158,34 @@ public class AdminAccountHandler {
 
         double amount;
         try {
-            amount = parent.parseNonNegativeDouble(args[3]);
+            amount = action.equals("set")
+                    ? parent.parseSignedDouble(args[3])
+                    : parent.parsePositiveDouble(args[3]);
         } catch (NumberFormatException e) {
             sender.sendMessage(parent.getMsg("general.invalid-amount", "§cInvalid amount. Must be a positive number."));
             return true;
         }
 
-        String currency = args[4];
+        String currency = args.length >= 5 ? args[4] : "default";
         Economy econ = parent.getEconomy();
+        if (action.equals("set")) {
+            double minBal = 0.0;
+            double maxBal = 0.0;
+            if (econ instanceof OptimizedEconomy opt) {
+                minBal = opt.getLimitsConfig().getMinBalance(currency);
+                maxBal = opt.getLimitsConfig().getMaxBalance(currency);
+            }
+            if (MoneyMath.compare(amount, minBal) < 0 || (maxBal > 0 && MoneyMath.compare(amount, maxBal) > 0)) {
+                sender.sendMessage(parent.getMsg("general.invalid-amount", "§cInvalid amount. Must be a positive number."));
+                return true;
+            }
+        }
+
         EconomyResponse response = null;
 
-        if (currency.equalsIgnoreCase("default")) {
+        if (action.equals("set") && econ instanceof OptimizedEconomy opt) {
+            response = opt.setCurrencyBalance(target, currency, amount);
+        } else if (currency.equalsIgnoreCase("default")) {
             switch (action) {
                 case "give":
                     response = econ.depositPlayer(target, amount);
@@ -215,12 +237,257 @@ public class AdminAccountHandler {
         }
 
         if (response != null && response.transactionSuccess()) {
+            var fm = Vault.getFailoverManager();
+            if (fm != null) {
+                fm.invalidateLeaderboardCache(currency);
+            }
+            String formattedAmt = currency.equalsIgnoreCase("default")
+                    ? econ.format(amount)
+                    : String.format("%.2f %s", amount, parent.getCurrencyDisplayName(currency));
             sender.sendMessage(parent.getMsg("commands.admin.success-action",
                     "§a§l[VaultX] §aSuccessfully performed §e%action% §aof §f%amount% §7(%currency%) §afor §f%player%")
                     .replace("%action%", action)
-                    .replace("%amount%", econ.format(amount))
+                    .replace("%amount%", formattedAmt)
                     .replace("%currency%", currency)
                     .replace("%player%", parent.getPlayerNameSafe(target, targetName)));
+        } else {
+            sender.sendMessage(parent.getMsg("commands.admin.failure-action", "§c§l[VaultX] §cTransaction failed: %error%")
+                    .replace("%error%", (response != null ? response.errorMessage : "Unknown error")));
+        }
+        return true;
+    }
+
+    public boolean handleGiveAll(CommandSender sender, String[] args) {
+        if (args.length < 3) {
+            sender.sendMessage(parent.getMsg("commands.admin.giveall-usage",
+                    "§cUsage: /vaultx admin giveall <amount> [currency]"));
+            return true;
+        }
+        double amount;
+        try {
+            amount = parent.parsePositiveDouble(args[2]);
+        } catch (NumberFormatException e) {
+            sender.sendMessage(parent.getMsg("general.invalid-amount", "§cInvalid amount. Must be a positive number."));
+            return true;
+        }
+        String currency = args.length >= 4 ? args[3] : "default";
+        Economy econ = parent.getEconomy();
+        if (!currency.equalsIgnoreCase("default") && !(econ instanceof MultiCurrencyEconomy)) {
+            sender.sendMessage(parent.getMsg("commands.admin.multicurrency-unsupported", "§cMulti-currency is not supported."));
+            return true;
+        }
+
+        Collection<? extends Player> online = Bukkit.getOnlinePlayers();
+        int count = 0;
+        String formattedAmt = currency.equalsIgnoreCase("default")
+                ? econ.format(amount)
+                : String.format("%.2f %s", amount, parent.getCurrencyDisplayName(currency));
+
+        for (Player target : online) {
+            EconomyResponse res = currency.equalsIgnoreCase("default")
+                    ? econ.depositPlayer(target, amount)
+                    : ((MultiCurrencyEconomy) econ).depositCurrencyPlayer(target, currency, amount);
+            if (res != null && res.transactionSuccess()) {
+                count++;
+                target.sendMessage(parent.getMsg("commands.admin.giveall-received",
+                        "§a§l[VaultX] §aYou received &e%amount% &7(%currency%) &afrom an admin!")
+                        .replace("%amount%", formattedAmt)
+                        .replace("%currency%", currency));
+            }
+        }
+
+        var fm = Vault.getFailoverManager();
+        if (fm != null) {
+            fm.invalidateLeaderboardCache(currency);
+        }
+        sender.sendMessage(parent.getMsg("commands.admin.giveall-success",
+                "§a§l✔ [VaultX] §aGave &e%amount% &7(%currency%) &ato &e%count% &aonline player(s).")
+                .replace("%amount%", formattedAmt)
+                .replace("%currency%", currency)
+                .replace("%count%", String.valueOf(count)));
+        return true;
+    }
+
+    public boolean handleTakeAll(CommandSender sender, String[] args) {
+        if (args.length < 3) {
+            sender.sendMessage(parent.getMsg("commands.admin.takeall-usage",
+                    "§cUsage: /vaultx admin takeall <amount> [currency]"));
+            return true;
+        }
+        double amount;
+        try {
+            amount = parent.parsePositiveDouble(args[2]);
+        } catch (NumberFormatException e) {
+            sender.sendMessage(parent.getMsg("general.invalid-amount", "§cInvalid amount. Must be a positive number."));
+            return true;
+        }
+        String currency = args.length >= 4 ? args[3] : "default";
+        Economy econ = parent.getEconomy();
+        if (!currency.equalsIgnoreCase("default") && !(econ instanceof MultiCurrencyEconomy)) {
+            sender.sendMessage(parent.getMsg("commands.admin.multicurrency-unsupported", "§cMulti-currency is not supported."));
+            return true;
+        }
+
+        double minBal = (econ instanceof OptimizedEconomy opt)
+                ? opt.getLimitsConfig().getMinBalance(currency)
+                : 0.0;
+
+        Collection<? extends Player> online = Bukkit.getOnlinePlayers();
+        int count = 0;
+        for (Player target : online) {
+            double current = currency.equalsIgnoreCase("default")
+                    ? econ.getBalance(target)
+                    : ((MultiCurrencyEconomy) econ).getCurrencyBalance(target, currency);
+            double available = MoneyMath.subtract(current, minBal);
+            if (MoneyMath.compare(available, 0.0) <= 0) {
+                continue;
+            }
+            double toWithdraw = Math.min(amount, available);
+            EconomyResponse res = currency.equalsIgnoreCase("default")
+                    ? econ.withdrawPlayer(target, toWithdraw)
+                    : ((MultiCurrencyEconomy) econ).withdrawCurrencyPlayer(target, currency, toWithdraw);
+            if (res != null && res.transactionSuccess()) {
+                count++;
+            }
+        }
+
+        var fm = Vault.getFailoverManager();
+        if (fm != null) {
+            fm.invalidateLeaderboardCache(currency);
+        }
+        String formattedAmt = currency.equalsIgnoreCase("default")
+                ? econ.format(amount)
+                : String.format("%.2f %s", amount, parent.getCurrencyDisplayName(currency));
+        sender.sendMessage(parent.getMsg("commands.admin.takeall-success",
+                "§a§l✔ [VaultX] §aTook up to &e%amount% &7(%currency%) &afrom &e%count% &aonline player(s).")
+                .replace("%amount%", formattedAmt)
+                .replace("%currency%", currency)
+                .replace("%count%", String.valueOf(count)));
+        return true;
+    }
+
+    public boolean handleReset(CommandSender sender, String[] args) {
+        if (args.length < 3) {
+            sender.sendMessage(parent.getMsg("commands.admin.reset-usage",
+                    "§cUsage: /vaultx admin reset <player|*> [currency] [confirm]"));
+            return true;
+        }
+        Economy econ = parent.getEconomy();
+        String targetArg = args[2];
+        boolean isAll = targetArg.equals("*") || targetArg.equalsIgnoreCase("all");
+
+        String currency = "default";
+        boolean confirmed = false;
+        if (args.length >= 4) {
+            if (isAll && args[3].equalsIgnoreCase("confirm")) {
+                confirmed = true;
+            } else {
+                currency = args[3];
+            }
+        }
+        if (args.length >= 5 && args[4].equalsIgnoreCase("confirm")) {
+            confirmed = true;
+        }
+
+        if (!currency.equalsIgnoreCase("default") && !(econ instanceof MultiCurrencyEconomy)) {
+            sender.sendMessage(parent.getMsg("commands.admin.multicurrency-unsupported", "§cMulti-currency is not supported."));
+            return true;
+        }
+
+        double startingBal = (econ instanceof OptimizedEconomy opt)
+                ? opt.getLimitsConfig().getStartingBalance(currency)
+                : 0.0;
+
+        if (isAll) {
+            if (!confirmed) {
+                sender.sendMessage(parent.getMsg("commands.admin.reset-all-confirm",
+                        "§e§l⚠ §eThis will reset ALL player balances for &f%currency%&e to starting balance (&f%amount%&e). Re-run with &cconfirm&e to proceed.")
+                        .replace("%currency%", currency)
+                        .replace("%amount%", String.format("%.2f", startingBal)));
+                return true;
+            }
+            final String targetCurrency = currency;
+            final double resetValue = startingBal;
+            final long now = System.currentTimeMillis();
+            parent.runAsync(() -> {
+                var fm = Vault.getFailoverManager();
+                int sqlUpdated = fm != null ? fm.resetCurrencyBalances(targetCurrency, resetValue, now) : 0;
+                parent.runSync(() -> {
+                    if (econ instanceof OptimizedEconomy opt) {
+                        opt.clearAllCaches();
+                    }
+                    int onlineReset = 0;
+                    for (Player online : Bukkit.getOnlinePlayers()) {
+                        if (econ instanceof OptimizedEconomy opt) {
+                            EconomyResponse res = opt.setCurrencyBalance(online, targetCurrency, resetValue);
+                            if (res != null && res.transactionSuccess()) {
+                                onlineReset++;
+                            }
+                        } else if (targetCurrency.equalsIgnoreCase("default")) {
+                            double cur = econ.getBalance(online);
+                            if (cur > resetValue) econ.withdrawPlayer(online, cur - resetValue);
+                            else if (cur < resetValue) econ.depositPlayer(online, resetValue - cur);
+                            onlineReset++;
+                        }
+                    }
+                    if (fm != null) {
+                        fm.invalidateLeaderboardCache(targetCurrency);
+                    }
+                    int totalCount = Math.max(sqlUpdated, onlineReset);
+                    sender.sendMessage(parent.getMsg("commands.admin.reset-all-success",
+                            "§a§l✔ [VaultX] §aReset &e%count% &aaccount(s) in currency &f%currency% &ato &e%amount%&a.")
+                            .replace("%count%", String.valueOf(totalCount))
+                            .replace("%currency%", targetCurrency)
+                            .replace("%amount%", String.format("%.2f", resetValue)));
+                });
+            });
+            return true;
+        }
+
+        OfflinePlayer target = parent.resolvePlayerFast(targetArg);
+        if (target == null || (!net.milkbowl.vault.util.UUIDCache.hasPlayedBeforeFast(target) && !target.isOnline())) {
+            sender.sendMessage(parent.getMsg("commands.admin.player-not-found", "§cPlayer '%player%' not found.")
+                    .replace("%player%", targetArg));
+            return true;
+        }
+
+        EconomyResponse response;
+        if (econ instanceof OptimizedEconomy opt) {
+            response = opt.setCurrencyBalance(target, currency, startingBal);
+        } else if (currency.equalsIgnoreCase("default")) {
+            double cur = econ.getBalance(target);
+            if (cur > startingBal) {
+                response = econ.withdrawPlayer(target, cur - startingBal);
+            } else if (cur < startingBal) {
+                response = econ.depositPlayer(target, startingBal - cur);
+            } else {
+                response = new EconomyResponse(0, startingBal, EconomyResponse.ResponseType.SUCCESS, "");
+            }
+        } else {
+            MultiCurrencyEconomy mcEcon = (MultiCurrencyEconomy) econ;
+            double cur = mcEcon.getCurrencyBalance(target, currency);
+            if (cur > startingBal) {
+                response = mcEcon.withdrawCurrencyPlayer(target, currency, cur - startingBal);
+            } else if (cur < startingBal) {
+                response = mcEcon.depositCurrencyPlayer(target, currency, startingBal - cur);
+            } else {
+                response = new EconomyResponse(0, startingBal, EconomyResponse.ResponseType.SUCCESS, "");
+            }
+        }
+
+        if (response != null && response.transactionSuccess()) {
+            var fm = Vault.getFailoverManager();
+            if (fm != null) {
+                fm.invalidateLeaderboardCache(currency);
+            }
+            String formattedAmt = currency.equalsIgnoreCase("default")
+                    ? econ.format(startingBal)
+                    : String.format("%.2f %s", startingBal, parent.getCurrencyDisplayName(currency));
+            sender.sendMessage(parent.getMsg("commands.admin.reset-success",
+                    "§a§l✔ [VaultX] §aReset &e%player%§a's balance (&7%currency%&a) to &f%amount%&a.")
+                    .replace("%player%", parent.getPlayerNameSafe(target, targetArg))
+                    .replace("%currency%", currency)
+                    .replace("%amount%", formattedAmt));
         } else {
             sender.sendMessage(parent.getMsg("commands.admin.failure-action", "§c§l[VaultX] §cTransaction failed: %error%")
                     .replace("%error%", (response != null ? response.errorMessage : "Unknown error")));

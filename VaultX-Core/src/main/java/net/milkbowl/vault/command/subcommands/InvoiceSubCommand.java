@@ -41,19 +41,19 @@ public class InvoiceSubCommand implements SubCommand {
     @Override
     public boolean execute(CommandSender sender, String label, String[] args) {
         if (!(sender instanceof Player player)) {
-            sender.sendMessage("§cOnly players can use invoices.");
+            sender.sendMessage(Vault.getMessage("commands.invoice.only-players", "§cOnly players can use invoices."));
             return true;
         }
         InvoiceManager manager = Vault.getServiceRegistry() != null ? Vault.getServiceRegistry().getInvoiceManager() : null;
         MultiCurrencyEconomy econ = Vault.getPrimaryEconomy();
         if (manager == null || econ == null) {
-            player.sendMessage("§cInvoice service is currently unavailable.");
+            player.sendMessage(Vault.getMessage("commands.invoice.unavailable", "§cInvoice service is currently unavailable."));
             return true;
         }
 
         if (args.length < 2) {
-            player.sendMessage("§eUsage: /invoice <player> <amount> [currency] [reason]");
-            player.sendMessage("§e       /invoice list | pay <id> | decline <id>");
+            player.sendMessage(Vault.getMessage("commands.invoice.usage", "§eUsage: /invoice <player> <amount> [currency] [reason]"));
+            player.sendMessage(Vault.getMessage("commands.invoice.usage-sub", "§e       /invoice list | pay <id> | decline <id>"));
             return true;
         }
 
@@ -61,13 +61,18 @@ public class InvoiceSubCommand implements SubCommand {
         if ("list".equals(sub)) {
             var list = manager.getPendingInvoices(player.getUniqueId());
             if (list.isEmpty()) {
-                player.sendMessage("§7You have no pending invoices.");
+                player.sendMessage(Vault.getMessage("commands.invoice.none-pending", "§7You have no pending invoices."));
                 return true;
             }
-            player.sendMessage("§6§lPending Invoices:");
+            player.sendMessage(Vault.getMessage("commands.invoice.header", "§6§lPending Invoices:"));
             for (var inv : list) {
-                player.sendMessage(String.format("§e#%s §7from §f%s §7- §a%.2f %s §7(%s) §8[/vx invoice pay %s]",
-                        inv.id(), inv.senderName(), inv.amount(), inv.currency(), inv.reason(), inv.id()));
+                player.sendMessage(Vault.getMessage("commands.invoice.entry",
+                                "§e#%id% §7from §f%sender% §7- §a%amount% %currency% §7(%reason%) §8[/vx invoice pay %id%]")
+                        .replace("%id%", inv.id())
+                        .replace("%sender%", inv.senderName())
+                        .replace("%amount%", String.format("%.2f", inv.amount()))
+                        .replace("%currency%", inv.currency())
+                        .replace("%reason%", inv.reason()));
             }
             return true;
         }
@@ -75,7 +80,8 @@ public class InvoiceSubCommand implements SubCommand {
         if ("pay".equals(sub) && args.length >= 3) {
             EconomyResponse res = manager.payInvoice(player, args[2], econ);
             if (res.transactionSuccess()) {
-                player.sendMessage("§a[VaultX Invoice] Paid §e" + String.format("%.2f", res.amount) + "§a!");
+                player.sendMessage(Vault.getMessage("commands.invoice.paid", "§a[VaultX Invoice] Paid §e%amount%§a!")
+                        .replace("%amount%", String.format("%.2f", res.amount)));
             } else {
                 player.sendMessage("§c[VaultX Invoice] " + res.errorMessage);
             }
@@ -84,28 +90,28 @@ public class InvoiceSubCommand implements SubCommand {
 
         if ("decline".equals(sub) && args.length >= 3) {
             if (manager.declineInvoice(player, args[2])) {
-                player.sendMessage("§e[VaultX Invoice] Invoice declined.");
+                player.sendMessage(Vault.getMessage("commands.invoice.declined", "§e[VaultX Invoice] Invoice declined."));
             } else {
-                player.sendMessage("§c[VaultX Invoice] Invoice not found.");
+                player.sendMessage(Vault.getMessage("commands.invoice.not-found", "§c[VaultX Invoice] Invoice not found."));
             }
             return true;
         }
 
         if (args.length < 3) {
-            player.sendMessage("§eUsage: /invoice <player> <amount> [currency] [reason]");
+            player.sendMessage(Vault.getMessage("commands.invoice.usage", "§eUsage: /invoice <player> <amount> [currency] [reason]"));
             return true;
         }
 
         Player target = Bukkit.getPlayerExact(args[1]);
         if (target == null || !target.isOnline()) {
-            player.sendMessage("§cPlayer must be online to receive an invoice.");
+            player.sendMessage(Vault.getMessage("commands.invoice.target-offline", "§cPlayer must be online to receive an invoice."));
             return true;
         }
         double amount;
         try {
             amount = root.parsePositiveDouble(args[2]);
         } catch (NumberFormatException e) {
-            player.sendMessage("§cInvalid amount.");
+            player.sendMessage(Vault.getMessage("commands.invoice.invalid-amount", "§cInvalid amount."));
             return true;
         }
         String currency = args.length >= 4 ? args[3] : "default";
@@ -113,9 +119,11 @@ public class InvoiceSubCommand implements SubCommand {
 
         var inv = manager.createInvoice(player, target, amount, currency, reason);
         if (inv != null) {
-            player.sendMessage("§a[VaultX Invoice] Sent invoice #" + inv.id() + " to §e" + target.getName() + "§a.");
+            player.sendMessage(Vault.getMessage("commands.invoice.sent", "§a[VaultX Invoice] Sent invoice #%id% to §e%player%§a.")
+                    .replace("%id%", inv.id())
+                    .replace("%player%", target.getName()));
         } else {
-            player.sendMessage("§cCould not create invoice.");
+            player.sendMessage(Vault.getMessage("commands.invoice.create-failed", "§cCould not create invoice."));
         }
         return true;
     }

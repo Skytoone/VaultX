@@ -100,6 +100,26 @@ public class AccountRepository {
         }, 0.0, "Failed to fetch custom currency balance");
     }
 
+    public Map<String, Double> getAllCustomCurrencyBalances(UUID uuid) {
+        Map<String, Double> balances = new java.util.HashMap<>();
+        if (uuid == null) return balances;
+        String query = "SELECT currency, balance FROM custom_currency_balances WHERE uuid = ?";
+        return dbManager.executeDatabaseQuery(conn -> {
+            try (PreparedStatement pstmt = conn.prepareStatement(query)) {
+                pstmt.setString(1, UUIDCache.stringify(uuid));
+                try (ResultSet rs = pstmt.executeQuery()) {
+                    while (rs.next()) {
+                        String curr = rs.getString("currency");
+                        if (curr != null) {
+                            balances.put(curr.toLowerCase(), rs.getDouble("balance"));
+                        }
+                    }
+                }
+            }
+            return balances;
+        }, balances, "Failed to batch-fetch custom currency balances");
+    }
+
     public void saveUuidCache(String name, UUID uuid) {
         if (name == null || uuid == null) return;
         net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
@@ -388,6 +408,44 @@ public class AccountRepository {
             }
             return -1;
         }, -1, "Failed to get player rank");
+    }
+
+    public boolean hasCustomCurrencyAccount(UUID uuid, String currency) {
+        if (uuid == null) return false;
+        String query = "SELECT 1 FROM custom_currency_balances WHERE uuid = ? AND currency = ? LIMIT 1";
+        return dbManager.executeDatabaseQuery(conn -> {
+            try (PreparedStatement pstmt = conn.prepareStatement(query)) {
+                pstmt.setString(1, UUIDCache.stringify(uuid));
+                pstmt.setString(2, currency != null ? currency.toLowerCase(java.util.Locale.ROOT) : "default");
+                try (ResultSet rs = pstmt.executeQuery()) {
+                    return rs.next();
+                }
+            }
+        }, false, "Failed to check custom currency account");
+    }
+
+    public int resetCurrencyBalances(String currency, double targetBalance, long timestamp) {
+        String targetCurrency = currency != null ? currency.toLowerCase(java.util.Locale.ROOT) : "default";
+        String query = "UPDATE custom_currency_balances SET balance = ?, last_updated = ? WHERE currency = ?";
+        int updated = dbManager.executeDatabaseQuery(conn -> {
+            try (PreparedStatement pstmt = conn.prepareStatement(query)) {
+                pstmt.setDouble(1, targetBalance);
+                pstmt.setLong(2, timestamp);
+                pstmt.setString(3, targetCurrency);
+                return pstmt.executeUpdate();
+            }
+        }, 0, "Failed to reset currency balances");
+        invalidateLeaderboardCache(targetCurrency);
+        return updated;
+    }
+
+    public void invalidateLeaderboardCache(String currency) {
+        if (currency == null) {
+            localLeaderboardCache.clear();
+            return;
+        }
+        String prefix = currency.toLowerCase(java.util.Locale.ROOT) + ":";
+        localLeaderboardCache.keySet().removeIf(k -> k.startsWith(prefix));
     }
 
     public boolean createSnapshot(String snapshotId, String label, long timestamp, int totalAccounts, double totalNetWorth, Map<UUID, Map<String, Double>> allBalances) {

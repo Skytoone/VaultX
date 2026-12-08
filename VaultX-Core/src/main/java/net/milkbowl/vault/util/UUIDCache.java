@@ -17,17 +17,14 @@ public class UUIDCache implements Listener {
 
     private static final Map<String, UUID> nameToUuid = new ConcurrentHashMap<>();
     private static final Map<UUID, String> uuidToName = new ConcurrentHashMap<>();
-    private static final Map<UUID, String> uuidStringCache = new ConcurrentHashMap<>();
     private static final Map<String, Long> negativeCache = new ConcurrentHashMap<>();
+    private static final java.util.Set<UUID> inFlightUuidLookups = ConcurrentHashMap.newKeySet();
+    private static final java.util.Set<String> inFlightNameLookups = ConcurrentHashMap.newKeySet();
     private static final java.util.Deque<String> accessOrderNameQueue = new java.util.ArrayDeque<>();
     private static final java.util.Deque<UUID> accessOrderUuidQueue = new java.util.ArrayDeque<>();
 
     public static String stringify(UUID uuid) {
-        if (uuid == null) return null;
-        if (uuidStringCache.size() > maxCacheSize) {
-            uuidStringCache.clear();
-        }
-        return uuidStringCache.computeIfAbsent(uuid, UUID::toString);
+        return uuid == null ? null : uuid.toString();
     }
     private static final long NEGATIVE_CACHE_EXPIRATION_MS = 300000;
     private static final int MAX_NEGATIVE_CACHE_SIZE = 2000;
@@ -108,9 +105,6 @@ public class UUIDCache implements Listener {
             cleanupTask = net.milkbowl.vault.util.FoliaScheduler.runTimerAsync(plugin, () -> {
                 long now = System.currentTimeMillis();
                 negativeCache.values().removeIf(expiry -> expiry != null && now > expiry);
-                if (uuidStringCache.size() > maxCacheSize) {
-                    uuidStringCache.clear();
-                }
             }, 6000L, 6000L);
         }
     }
@@ -118,8 +112,9 @@ public class UUIDCache implements Listener {
     public static synchronized void cleanup() {
         nameToUuid.clear();
         uuidToName.clear();
-        uuidStringCache.clear();
         negativeCache.clear();
+        inFlightUuidLookups.clear();
+        inFlightNameLookups.clear();
         accessOrderNameQueue.clear();
         accessOrderUuidQueue.clear();
         if (cleanupTask != null) {
@@ -174,18 +169,25 @@ public class UUIDCache implements Listener {
         
         if (Bukkit.isPrimaryThread()) {
             Plugin plugin = pluginInstance != null ? pluginInstance : Bukkit.getPluginManager().getPlugin("Vault");
-            if (plugin != null) {
-                net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
-                    try {
-                        String dbName = null;
-                        if (enabled) {
-                            dbName = UUIDCacheRepository.getNameFromDbOrRedis(uuid);
+            if (plugin != null && inFlightUuidLookups.add(uuid)) {
+                try {
+                    net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
+                        try {
+                            String dbName = null;
+                            if (enabled) {
+                                dbName = UUIDCacheRepository.getNameFromDbOrRedis(uuid);
+                            }
+                            if (dbName != null) {
+                                putCache(dbName, uuid);
+                            }
+                        } catch (Exception ignored) {
+                        } finally {
+                            inFlightUuidLookups.remove(uuid);
                         }
-                        if (dbName != null) {
-                            putCache(dbName, uuid);
-                        }
-                    } catch (Exception ignored) {}
-                });
+                    });
+                } catch (Throwable t) {
+                    inFlightUuidLookups.remove(uuid);
+                }
             }
             return null;
         } else {
@@ -270,32 +272,39 @@ public class UUIDCache implements Listener {
         
         if (Bukkit.isPrimaryThread()) {
             Plugin plugin = pluginInstance != null ? pluginInstance : Bukkit.getPluginManager().getPlugin("Vault");
-            if (plugin != null) {
-                net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
-                    try {
-                        UUID dbUuid = null;
-                        if (enabled) {
-                            dbUuid = UUIDCacheRepository.getUuidFromDbOrRedis(name);
-                        }
-                        if (dbUuid != null) {
+            if (plugin != null && inFlightNameLookups.add(lowerName)) {
+                try {
+                    net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
+                        try {
+                            UUID dbUuid = null;
                             if (enabled) {
-                                putCache(name, dbUuid);
+                                dbUuid = UUIDCacheRepository.getUuidFromDbOrRedis(name);
                             }
-                        } else {
-                            OfflinePlayer op = getOfflinePlayerIfCached(name);
-                            if (op != null && op.getUniqueId() != null && op.getName() != null && (op.hasPlayedBefore() || op.isOnline())) {
+                            if (dbUuid != null) {
                                 if (enabled) {
-                                    putCache(op.getName(), op.getUniqueId());
-                                    UUIDCacheRepository.saveUuidCache(op.getName(), op.getUniqueId());
+                                    putCache(name, dbUuid);
                                 }
                             } else {
-                                if (enabled) {
-                                    putNegativeCache(name);
+                                OfflinePlayer op = getOfflinePlayerIfCached(name);
+                                if (op != null && op.getUniqueId() != null && op.getName() != null && (op.hasPlayedBefore() || op.isOnline())) {
+                                    if (enabled) {
+                                        putCache(op.getName(), op.getUniqueId());
+                                        UUIDCacheRepository.saveUuidCache(op.getName(), op.getUniqueId());
+                                    }
+                                } else {
+                                    if (enabled) {
+                                        putNegativeCache(name);
+                                    }
                                 }
                             }
+                        } catch (Exception ignored) {
+                        } finally {
+                            inFlightNameLookups.remove(lowerName);
                         }
-                    } catch (Exception ignored) {}
-                });
+                    });
+                } catch (Throwable t) {
+                    inFlightNameLookups.remove(lowerName);
+                }
             }
             return null;
         } else {

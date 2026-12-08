@@ -1,5 +1,6 @@
 package net.milkbowl.vault.economy;
 
+import net.milkbowl.vault.Vault;
 import net.milkbowl.vault.util.FoliaScheduler;
 import net.milkbowl.vault.util.MoneyMath;
 import org.bukkit.Bukkit;
@@ -33,6 +34,7 @@ public class LotteryManager {
     private final Plugin plugin;
     private final Map<UUID, Integer> tickets = new ConcurrentHashMap<>();
     private final Map<UUID, String> names = new ConcurrentHashMap<>();
+    private final Map<UUID, Double> contributions = new ConcurrentHashMap<>();
     private final Object potLock = new Object();
 
     private double currentPot = 0.0;
@@ -58,6 +60,28 @@ public class LotteryManager {
             this.maxTicketsPerPlayer = 25;
             this.drawIntervalMinutes = 30;
         }
+        var repo = getRepo();
+        if (repo != null) {
+            try {
+                var rows = repo.loadAllLotteryEntries();
+                synchronized (potLock) {
+                    for (var row : rows) {
+                        tickets.put(row.playerUuid(), row.ticketCount());
+                        if (row.playerName() != null) {
+                            names.put(row.playerUuid(), row.playerName());
+                        }
+                        contributions.put(row.playerUuid(), row.contributedPot());
+                        currentPot = MoneyMath.add(currentPot, row.contributedPot());
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private net.milkbowl.vault.persistence.repository.CommunityEconomyRepository getRepo() {
+        var fm = net.milkbowl.vault.redis.LocalFailoverManager.getInstance();
+        return fm != null ? fm.getCommunityEconomyRepository() : null;
     }
 
     public void startScheduler(MultiCurrencyEconomy economy) {
@@ -74,17 +98,26 @@ public class LotteryManager {
             }
             drawTask = null;
         }
+        synchronized (potLock) {
+            tickets.clear();
+            names.clear();
+            contributions.clear();
+            currentPot = 0.0;
+        }
     }
 
     public EconomyResponse buyTickets(OfflinePlayer player, int count, MultiCurrencyEconomy economy) {
         if (player == null || economy == null || count <= 0) {
-            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Invalid ticket count or player");
+            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE,
+                    Vault.getMessage("commands.lottery.invalid-count", "Invalid ticket count or player"));
         }
         synchronized (potLock) {
             int owned = tickets.getOrDefault(player.getUniqueId(), 0);
             if (owned + count > maxTicketsPerPlayer) {
                 return new EconomyResponse(0, economy.getCurrencyBalance(player, currency),
-                        EconomyResponse.ResponseType.FAILURE, "Max tickets per player is " + maxTicketsPerPlayer);
+                        EconomyResponse.ResponseType.FAILURE,
+                        Vault.getMessage("commands.lottery.max-tickets", "Max tickets per player is %max%")
+                                .replace("%max%", String.valueOf(maxTicketsPerPlayer)));
             }
             double cost = MoneyMath.multiply(ticketPrice, count);
             EconomyResponse wRes = "default".equals(currency)
@@ -93,67 +126,117 @@ public class LotteryManager {
             if (!wRes.transactionSuccess()) {
                 return wRes;
             }
-            tickets.put(player.getUniqueId(), owned + count);
-            if (player.getName() != null) {
-                names.put(player.getUniqueId(), player.getName());
+            int newTotal = owned + count;
+            tickets.put(player.getUniqueId(), newTotal);
+            String pName = player.getName();
+            if (pName != null) {
+                names.put(player.getUniqueId(), pName);
+            } else {
+                pName = names.get(player.getUniqueId());
             }
+            double newContribution = MoneyMath.add(contributions.getOrDefault(player.getUniqueId(), 0.0), cost);
+            contributions.put(player.getUniqueId(), newContribution);
             currentPot = MoneyMath.add(currentPot, cost);
+
+            var repo = getRepo();
+            if (repo != null) {
+                repo.upsertLotteryTicket(player.getUniqueId(), pName, newTotal, newContribution);
+            }
+
             return new EconomyResponse(cost, wRes.balance, EconomyResponse.ResponseType.SUCCESS,
-                    "Bought " + count + " lottery ticket(s)");
+                    Vault.getMessage("commands.lottery.bought-msg", "Bought %count% lottery ticket(s)")
+                            .replace("%count%", String.valueOf(count)));
         }
     }
 
     public DrawResult drawWinner(MultiCurrencyEconomy economy) {
+        final UUID winnerUuid;
+        final String winnerName;
+        final double gross;
+        final double burned;
+        final double net;
+
         synchronized (potLock) {
             if (tickets.isEmpty() || currentPot <= 0.0 || economy == null) {
-                return new DrawResult(false, null, null, 0, 0, 0, currency, "No tickets in current lottery pot.");
+                return new DrawResult(false, null, null, 0, 0, 0, currency,
+                        Vault.getMessage("commands.lottery.empty-pot", "No tickets in current lottery pot."));
             }
-            List<UUID> pool = new ArrayList<>();
+            int totalTickets = 0;
+            for (int count : tickets.values()) {
+                if (count > 0) totalTickets += count;
+            }
+            if (totalTickets <= 0) {
+                return new DrawResult(false, null, null, 0, 0, 0, currency,
+                        Vault.getMessage("commands.lottery.empty-pot", "No tickets in current lottery pot."));
+            }
+
+            int winningIndex = ThreadLocalRandom.current().nextInt(totalTickets);
+            UUID selected = null;
             for (Map.Entry<UUID, Integer> entry : tickets.entrySet()) {
-                for (int i = 0; i < entry.getValue(); i++) {
-                    pool.add(entry.getKey());
+                int count = entry.getValue();
+                if (count <= 0) continue;
+                winningIndex -= count;
+                if (winningIndex < 0) {
+                    selected = entry.getKey();
+                    break;
                 }
             }
-            UUID winnerUuid = pool.get(ThreadLocalRandom.current().nextInt(pool.size()));
-            String winnerName = names.getOrDefault(winnerUuid, winnerUuid.toString().substring(0, 8));
-
-            double gross = currentPot;
-            double burned = taxBurnPercent > 0.0 ? MoneyMath.percent(gross, taxBurnPercent) : 0.0;
-            double net = MoneyMath.subtractNonNegative(gross, burned);
-
-            OfflinePlayer winner = null;
-            try {
-                if (Bukkit.getServer() != null) {
-                    winner = Bukkit.getOfflinePlayer(winnerUuid);
-                }
-            } catch (Throwable ignored) {
+            if (selected == null) {
+                selected = tickets.keySet().iterator().next();
             }
 
-            if (winner != null) {
-                if ("default".equals(currency)) {
-                    economy.depositPlayer(winner, net);
-                } else {
-                    economy.depositCurrencyPlayer(winner, currency, net);
-                }
-            } else {
-                economy.depositCurrencyPlayer(winnerUuid, currency, net);
-            }
+            winnerUuid = selected;
+            winnerName = names.getOrDefault(winnerUuid, winnerUuid.toString().substring(0, 8));
+            gross = currentPot;
+            burned = taxBurnPercent > 0.0 ? MoneyMath.percent(gross, taxBurnPercent) : 0.0;
+            net = MoneyMath.subtractNonNegative(gross, burned);
 
             tickets.clear();
             names.clear();
+            contributions.clear();
             currentPot = 0.0;
-
-            try {
-                if (Bukkit.getServer() != null) {
-                    Bukkit.broadcastMessage(String.format(
-                            "§6[VaultX Lottery] §e%s §awon the jackpot of §e%.2f %s §7(%.2f burned anti-inflation)!",
-                            winnerName, net, currency, burned));
-                }
-            } catch (Throwable ignored) {
+            var repo = getRepo();
+            if (repo != null) {
+                repo.clearLotteryTickets();
             }
-
-            return new DrawResult(true, winnerUuid, winnerName, gross, net, burned, currency, "Jackpot drawn!");
         }
+
+        OfflinePlayer winner = null;
+        try {
+            if (Bukkit.getServer() != null) {
+                winner = Bukkit.getOfflinePlayer(winnerUuid);
+            }
+        } catch (Throwable ignored) {
+        }
+
+        if (winner != null) {
+            if ("default".equals(currency)) {
+                economy.depositPlayer(winner, net);
+            } else {
+                economy.depositCurrencyPlayer(winner, currency, net);
+            }
+        } else {
+            economy.depositCurrencyPlayer(winnerUuid, currency, net);
+        }
+
+        try {
+            if (Bukkit.getServer() != null) {
+                String broadcastMsg = Vault.getMessage("commands.lottery.broadcast-winner",
+                                "§6[VaultX Lottery] §e%winner% §awon the jackpot of §e%amount% %currency% §7(%burned% burned anti-inflation)!")
+                        .replace("%winner%", winnerName)
+                        .replace("%amount%", String.format("%.2f", net))
+                        .replace("%currency%", currency)
+                        .replace("%burned%", String.format("%.2f", burned));
+                if (plugin != null && !Bukkit.isPrimaryThread()) {
+                    FoliaScheduler.runSync(plugin, () -> Bukkit.broadcastMessage(broadcastMsg));
+                } else {
+                    Bukkit.broadcastMessage(broadcastMsg);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+
+        return new DrawResult(true, winnerUuid, winnerName, gross, net, burned, currency, "Jackpot drawn!");
     }
 
     public double getCurrentPot() {
@@ -163,7 +246,11 @@ public class LotteryManager {
     }
 
     public int getTotalTickets() {
-        return tickets.values().stream().mapToInt(Integer::intValue).sum();
+        int total = 0;
+        for (int count : tickets.values()) {
+            total += count;
+        }
+        return total;
     }
 
     public int getPlayerTickets(UUID playerUuid) {

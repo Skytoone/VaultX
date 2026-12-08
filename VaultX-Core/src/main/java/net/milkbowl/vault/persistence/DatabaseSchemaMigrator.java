@@ -117,6 +117,36 @@ public class DatabaseSchemaMigrator {
                         "key_name VARCHAR(64) PRIMARY KEY, " +
                         "val VARCHAR(128) NOT NULL)");
 
+                stmt.execute("CREATE TABLE IF NOT EXISTS vaultx_gifts (" +
+                        "gift_id VARCHAR(36) PRIMARY KEY, " +
+                        "sender_uuid VARCHAR(36) NOT NULL, " +
+                        "sender_name VARCHAR(64), " +
+                        "recipient_uuid VARCHAR(36), " +
+                        "recipient_name VARCHAR(64), " +
+                        "currency VARCHAR(32) NOT NULL, " +
+                        "amount " + doubleType + " NOT NULL, " +
+                        "note TEXT, " +
+                        "created_at " + bigintType + " NOT NULL)");
+
+                stmt.execute("CREATE TABLE IF NOT EXISTS vaultx_orderbook (" +
+                        "order_id VARCHAR(36) PRIMARY KEY, " +
+                        "seller_uuid VARCHAR(36) NOT NULL, " +
+                        "seller_name VARCHAR(64), " +
+                        "sell_currency VARCHAR(32) NOT NULL, " +
+                        "sell_amount " + doubleType + " NOT NULL, " +
+                        "buy_currency VARCHAR(32) NOT NULL, " +
+                        "buy_amount " + doubleType + " NOT NULL, " +
+                        "created_at " + bigintType + " NOT NULL)");
+
+                stmt.execute("CREATE TABLE IF NOT EXISTS vaultx_lottery_tickets (" +
+                        "player_uuid VARCHAR(36) PRIMARY KEY, " +
+                        "player_name VARCHAR(64), " +
+                        "ticket_count INT NOT NULL, " +
+                        "contributed_pot " + doubleType + " NOT NULL)");
+
+                stmt.execute("CREATE TABLE IF NOT EXISTS vaultx_pay_toggle (" +
+                        "uuid VARCHAR(36) PRIMARY KEY)");
+
                 stmt.execute("CREATE TABLE IF NOT EXISTS player_stocks (" +
                         "uuid VARCHAR(36) NOT NULL, " +
                         "commodity VARCHAR(32) NOT NULL, " +

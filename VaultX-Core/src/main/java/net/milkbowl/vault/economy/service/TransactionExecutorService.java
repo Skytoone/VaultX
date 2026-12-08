@@ -28,12 +28,21 @@ public class TransactionExecutorService {
     private final Plugin plugin;
     private final BalanceCacheManager balanceCacheManager;
     private final boolean debugTransactions;
+    private final boolean resolveCallerForAudit;
     private final StripedLock localLocks = new StripedLock();
 
     public TransactionExecutorService(Plugin plugin, BalanceCacheManager balanceCacheManager, boolean debugTransactions) {
         this.plugin = plugin;
         this.balanceCacheManager = balanceCacheManager;
         this.debugTransactions = debugTransactions;
+        boolean resolveAudit = false;
+        try {
+            if (plugin != null && plugin.getConfig() != null) {
+                resolveAudit = plugin.getConfig().getBoolean("advanced.resolve-caller-plugin", false);
+            }
+        } catch (Throwable ignored) {
+        }
+        this.resolveCallerForAudit = resolveAudit;
     }
 
     public EconomyResponse executeTransaction(
@@ -101,10 +110,22 @@ public class TransactionExecutorService {
         String secondKey = (redisOnline && secondUuid != null) ? (secondUuid + ":" + currNorm) : null;
         String lockVal = redisOnline ? UUID.randomUUID().toString() : null;
 
-        ReentrantLock firstLocal = redisOnline ? localLocks.getLock(firstKey) : localLocks.getLock(firstUuid);
-        ReentrantLock secondLocal = (secondUuid != null)
-                ? (redisOnline ? localLocks.getLock(secondKey) : localLocks.getLock(secondUuid))
-                : null;
+        int firstIdx = redisOnline ? localLocks.getStripeIndex(firstKey) : localLocks.getStripeIndex(firstUuid);
+        int secondIdx = (secondUuid != null)
+                ? (redisOnline ? localLocks.getStripeIndex(secondKey) : localLocks.getStripeIndex(secondUuid))
+                : -1;
+
+        final ReentrantLock firstLocal;
+        final ReentrantLock secondLocal;
+        if (secondIdx == -1 || secondIdx == firstIdx) {
+            firstLocal = localLocks.getLockByIndex(firstIdx);
+            secondLocal = null;
+        } else {
+            int lowIdx = Math.min(firstIdx, secondIdx);
+            int highIdx = Math.max(firstIdx, secondIdx);
+            firstLocal = localLocks.getLockByIndex(lowIdx);
+            secondLocal = localLocks.getLockByIndex(highIdx);
+        }
 
         boolean firstRedisLocked = false;
         boolean secondRedisLocked = false;
@@ -166,16 +187,18 @@ public class TransactionExecutorService {
                 if (firewall != null) {
                     firewall.recordTransaction(player, amount);
                 }
-                Player onlinePlayer = player.getPlayer();
-                if (onlinePlayer != null && onlinePlayer.isOnline()) {
-                    FoliaScheduler.runEntitySync(plugin, onlinePlayer, () ->
-                        VaultXVisuals.sendTransactionNotification(
-                                onlinePlayer,
-                                currency == null ? "default" : currency,
-                                amount,
-                                eventType == TransactionType.DEPOSIT
-                        )
-                    );
+                if (VaultXVisuals.areNotificationsEnabled()) {
+                    Player onlinePlayer = player.getPlayer();
+                    if (onlinePlayer != null && onlinePlayer.isOnline()) {
+                        FoliaScheduler.runEntitySync(plugin, onlinePlayer, () ->
+                            VaultXVisuals.sendTransactionNotification(
+                                    onlinePlayer,
+                                    currency == null ? "default" : currency,
+                                    amount,
+                                    eventType == TransactionType.DEPOSIT
+                            )
+                        );
+                    }
                 }
             }
             return response;
@@ -252,7 +275,7 @@ public class TransactionExecutorService {
                     + (player != null ? player.getName() : "Unknown") + " | New Balance: " + newBalance);
         }
 
-        String caller = findCallerPlugin();
+        String caller = (hasListeners || debugTransactions || resolveCallerForAudit) ? findCallerPlugin() : "VaultX";
         String curr = currency == null ? "default" : currency;
         FoliaScheduler.runAsync(plugin, () -> {
             if (hasListeners) {

@@ -22,16 +22,43 @@ public final class StripedLock {
     }
 
     /**
+     * Returns the stripe index assigned to a specific UUID.
+     *
+     * @param uuid Target UUID
+     * @return Stripe index in [0, STRIPE_COUNT)
+     */
+    public int getStripeIndex(UUID uuid) {
+        return uuid == null ? 0 : spread(uuid.hashCode());
+    }
+
+    /**
+     * Returns the stripe index assigned to a specific String key.
+     *
+     * @param key Target key
+     * @return Stripe index in [0, STRIPE_COUNT)
+     */
+    public int getStripeIndex(String key) {
+        return key == null ? 0 : spread(key.hashCode());
+    }
+
+    /**
+     * Returns the ReentrantLock for a precomputed stripe index.
+     *
+     * @param index Stripe index
+     * @return ReentrantLock stripe
+     */
+    public ReentrantLock getLockByIndex(int index) {
+        return locks[index & (STRIPE_COUNT - 1)];
+    }
+
+    /**
      * Gets the ReentrantLock assigned to a specific UUID hash stripe.
      *
      * @param uuid Target UUID
      * @return ReentrantLock stripe
      */
     public ReentrantLock getLock(UUID uuid) {
-        if (uuid == null) {
-            return locks[0];
-        }
-        return locks[spread(uuid.hashCode())];
+        return locks[getStripeIndex(uuid)];
     }
 
     /**
@@ -41,9 +68,6 @@ public final class StripedLock {
      * @return ReentrantLock stripe
      */
     public ReentrantLock getLock(String key) {
-        if (key == null) {
-            return locks[0];
-        }
-        return locks[spread(key.hashCode())];
+        return locks[getStripeIndex(key)];
     }
 }

@@ -46,6 +46,7 @@ public class PluginBootstrap {
         } else {
             plugin.saveDefaultConfig();
         }
+        net.milkbowl.vault.util.VaultXVisuals.refreshConfig(plugin.getConfig());
     }
 
     public void checkUpdates() {

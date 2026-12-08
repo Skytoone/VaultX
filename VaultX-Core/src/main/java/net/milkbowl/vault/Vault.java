@@ -120,6 +120,10 @@ public class Vault extends JavaPlugin {
         return serviceRegistry.getLoanManager();
     }
 
+    public static net.milkbowl.vault.economy.PaySettingsManager getPaySettingsManager() {
+        return serviceRegistry.getPaySettingsManager();
+    }
+
     public static java.util.List<OptimizedEconomy> getWrappedEconomies() {
         return serviceRegistry.getWrappedEconomies();
     }
@@ -252,9 +256,6 @@ public class Vault extends JavaPlugin {
     @Override
     public void onDisable() {
         org.bukkit.event.HandlerList.unregisterAll(this);
-        if (serviceRegistry != null && serviceRegistry.getLotteryManager() != null) {
-            serviceRegistry.getLotteryManager().close();
-        }
         serviceRegistry.shutdownAll(this);
         dynamicTaxCache.clear();
         messages = null;
@@ -346,6 +347,7 @@ public class Vault extends JavaPlugin {
             serviceRegistry.setGiftManager(giftManager);
             getServer().getPluginManager().registerEvents(giftManager, this);
         }
+        serviceRegistry.setPaySettingsManager(new net.milkbowl.vault.economy.PaySettingsManager(this));
         getServer().getPluginManager().registerEvents(
                 new net.milkbowl.vault.listener.LoginSummaryListener(this, serviceRegistry), this);
 
@@ -576,10 +578,19 @@ public class Vault extends JavaPlugin {
                 if (serviceRegistry.getCreditManager() != null) {
                     serviceRegistry.getCreditManager().invalidatePlayer(quitUuid);
                 }
+                if (serviceRegistry.getAdvancedBankingService() != null) {
+                    serviceRegistry.getAdvancedBankingService().evictLoyaltyCache(quitUuid);
+                }
+                if (serviceRegistry.getPaySettingsManager() != null) {
+                    serviceRegistry.getPaySettingsManager().cleanupPlayer(quitUuid);
+                }
             }
 
-            @EventHandler
+            @EventHandler(priority = org.bukkit.event.EventPriority.MONITOR)
             public void onPlayerPreLogin(org.bukkit.event.player.AsyncPlayerPreLoginEvent event) {
+                if (event.getLoginResult() != org.bukkit.event.player.AsyncPlayerPreLoginEvent.Result.ALLOWED) {
+                    return;
+                }
                 final UUID uuid = event.getUniqueId();
                 for (OptimizedEconomy econ : serviceRegistry.getWrappedEconomies()) {
                     if (econ != null) {
@@ -594,10 +605,15 @@ public class Vault extends JavaPlugin {
             @EventHandler
             public void onPlayerJoin(org.bukkit.event.player.PlayerJoinEvent event) {
                 org.bukkit.entity.Player player = event.getPlayer();
+                final boolean firstJoin = player != null && !player.hasPlayedBefore();
                 for (OptimizedEconomy econ : serviceRegistry.getWrappedEconomies()) {
                     if (econ != null) {
                         econ.onPlayerJoin(player);
                     }
+                }
+                OptimizedEconomy primary = getPrimaryEconomy();
+                if (primary != null) {
+                    primary.applyStartingBalancesIfNew(player, firstJoin);
                 }
             }
 
@@ -738,7 +754,25 @@ public class Vault extends JavaPlugin {
         return net.milkbowl.vault.util.TextFormatter.format(val != null ? val : def);
     }
 
+    private static final int MAX_DYNAMIC_TAX_CACHE_SIZE = 256;
     private static final java.util.Map<String, Double> dynamicTaxCache = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static void putDynamicTaxCache(String taxKey, double value) {
+        if (taxKey == null) return;
+        if (dynamicTaxCache.size() >= MAX_DYNAMIC_TAX_CACHE_SIZE && !dynamicTaxCache.containsKey(taxKey)) {
+            dynamicTaxCache.values().removeIf(v -> v == null || Double.isNaN(v));
+            if (dynamicTaxCache.size() >= MAX_DYNAMIC_TAX_CACHE_SIZE) {
+                int toRemove = Math.max(1, MAX_DYNAMIC_TAX_CACHE_SIZE / 4);
+                var it = dynamicTaxCache.keySet().iterator();
+                while (it.hasNext() && toRemove > 0) {
+                    it.next();
+                    it.remove();
+                    toRemove--;
+                }
+            }
+        }
+        dynamicTaxCache.put(taxKey, value);
+    }
 
     public static double getDynamicTaxPercent(String taxKey, double fallback) {
         if (taxKey == null || serviceRegistry.getFailoverManager() == null)
@@ -749,28 +783,55 @@ public class Vault extends JavaPlugin {
         }
         String val = serviceRegistry.getFailoverManager().getSetting("tax_" + taxKey);
         if (val == null) {
-            dynamicTaxCache.put(taxKey, Double.NaN);
+            putDynamicTaxCache(taxKey, Double.NaN);
             return fallback;
         }
         try {
             double parsed = Double.parseDouble(val);
-            dynamicTaxCache.put(taxKey, parsed);
+            putDynamicTaxCache(taxKey, parsed);
             return parsed;
         } catch (NumberFormatException e) {
-            dynamicTaxCache.put(taxKey, Double.NaN);
+            putDynamicTaxCache(taxKey, Double.NaN);
             return fallback;
         }
     }
 
     public static void updateDynamicTaxCacheFromSync(String taxKey, double percent) {
         if (taxKey != null) {
-            dynamicTaxCache.put(taxKey, percent);
+            putDynamicTaxCache(taxKey, percent);
+        }
+    }
+
+    @Override
+    public void reloadConfig() {
+        super.reloadConfig();
+        net.milkbowl.vault.util.VaultXVisuals.refreshConfig(getConfig());
+    }
+
+    public void reloadAll() {
+        reloadConfig();
+        loadMessagesConfig();
+        loadGuiConfig();
+        dynamicTaxCache.clear();
+        if (serviceRegistry.getFirewall() != null) {
+            serviceRegistry.getFirewall().loadConfig();
+        }
+        if (serviceRegistry.getDynamicPricingManager() != null) {
+            serviceRegistry.getDynamicPricingManager().reloadConfig();
+        }
+        if (serviceRegistry.getPaySettingsManager() != null) {
+            serviceRegistry.getPaySettingsManager().reloadConfig();
+        }
+        for (OptimizedEconomy econ : serviceRegistry.getWrappedEconomies()) {
+            if (econ != null) {
+                econ.reloadLimitsConfig();
+            }
         }
     }
 
     public static void setDynamicTaxPercent(String taxKey, double percent) {
         if (taxKey == null) return;
-        dynamicTaxCache.put(taxKey, percent);
+        putDynamicTaxCache(taxKey, percent);
         if (serviceRegistry.getFailoverManager() != null) {
             serviceRegistry.getFailoverManager().saveSetting("tax_" + taxKey, String.valueOf(percent));
         }

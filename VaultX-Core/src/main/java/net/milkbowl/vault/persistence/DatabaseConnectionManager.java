@@ -117,7 +117,11 @@ public class DatabaseConnectionManager {
             config.setMinimumIdle(1);
             config.setConnectionTimeout(5000);
             config.setConnectionInitSql("PRAGMA busy_timeout=5000");
+            config.addDataSourceProperty("journal_mode", "WAL");
+            config.addDataSourceProperty("synchronous", "NORMAL");
             config.addDataSourceProperty("busy_timeout", "5000");
+            config.addDataSourceProperty("temp_store", "MEMORY");
+            config.addDataSourceProperty("cache_size", "-8000");
 
             this.dataSource = new HikariDataSource(config);
 
@@ -127,6 +131,8 @@ public class DatabaseConnectionManager {
                 stmt.execute("PRAGMA journal_mode=WAL");
                 stmt.execute("PRAGMA synchronous=NORMAL");
                 stmt.execute("PRAGMA busy_timeout=5000");
+                stmt.execute("PRAGMA temp_store=MEMORY");
+                stmt.execute("PRAGMA cache_size=-8000");
             } catch (SQLException e) {
                 plugin.getLogger().warning("[Vault Failover] Could not apply SQLite PRAGMAs: " + e.getMessage());
             }

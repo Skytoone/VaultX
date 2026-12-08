@@ -17,6 +17,7 @@
 - **💳 Standing Orders & Auto-Payments**: Automated recurring payments for plot rents, subscriptions, and shop licenses (`VaultStandingOrderAPI`).
 - **🎁 Cashback & Loyalty Tiers**: Automated purchase cashback and spending-based loyalty tiers (`VaultCashbackLoyaltyAPI`).
 - **🛡️ Memory Leak Proof**: Strict cache invalidation on player quit and complete thread pool shutdown on plugin disable.
+- **✨ Server-Ready QoL**: Zero-Redis SQL `/baltop` & placeholders fallback, shorthand amounts (`10k`, `2.5m`, `1b`), `/paytoggle` & large-transfer confirmations, plus configurable `starting-balance`, `max-balance`, and `min-balance` overdraft limits.
 
 ---
 
@@ -860,15 +861,18 @@ command /mycurrencies:
 | `/vaultx admin export <transactions\|audits> [player\|all] [csv\|json]` | Export transaction/security logs to CSV or JSON | `vault.admin` | `/vx admin export` |
 | `/vaultx migrate <sqlite-to-mysql\|sqlite-to-postgres\|essentials\|playerpoints>` | Built-in economy & database migration assistant | `vault.admin` | `/vx import` |
 | `/money` | View your balances across currencies | `vault.command.money` | `/balance`, `/bal` |
-| `/pay <player> <amount> [currency]` | Pay money to another player | `vault.command.pay` | None |
-| `/baltop [currency]` | View global wealth leaderboard | `vault.top` | `/moneytop` |
+| `/pay <player> <amount> [currency]` | Pay another player (supports `10k`/`2.5m`/`1b`, confirmation prompt, cooldown & min/max limits) | `vault.command.pay` | None |
+| `/paytoggle` | Block or allow incoming `/pay` transfers (SQL-persisted; also `/pay toggle`) | `vault.command.paytoggle` | `/togglepay` |
+| `/baltop [currency] [page]` | View wealth leaderboard (Redis or SQL fallback without Redis) | `vault.top` | `/moneytop` |
 | `/bank` | Manage shared group & town bank accounts | `vault.command.bank` | `/sharedbank` |
 | `/loan` | Access bank loans, credit scores & repayments | `vault.command.loan` | `/loans` |
 | `/mailbox` | Collect offline payments & mail notifications | `vault.command.mailbox` | `/mail` |
 | `/escrow` | Initiate secure third-party player trades | `vault.command.escrow` | None |
 | `/stocks` | View real-time commodities stock market | `vault.command.stocks` | `/stockmarket` |
 | `/exchange` | Convert between custom currencies | `vault.convert` | `/forex`, `/convert` |
-| `/eco <give\|take\|set> <player> <amount>` | Admin economy management | `vault.admin` | `/economy` |
+| `/eco <give\|take\|set> <player> <amount> [currency]` | Admin economy management (`currency` defaults to `default`) | `vault.admin` | `/economy` |
+| `/eco <giveall\|takeall> <amount> [currency]` | Bulk give or take across all online players | `vault.admin` | `/vx admin giveall` |
+| `/eco reset <player\|*> [currency] [confirm]` | Reset one player or all SQL balances to `economy.starting-balance` | `vault.admin` | `/vx admin reset` |
 | `/check write <amount>` | Issue a physical bank check item | `vault.command.check` | `/cheque` |
 | `/payday` | Claim periodic group salary allowance | `vault.command.payday` | `/salary` |
 | `/transactions` | View personal transaction audit log | `vault.command.transactions` | `/tx`, `/history` |
@@ -885,7 +889,7 @@ command /mycurrencies:
 | `/orderbook [list\|sell\|fill\|cancel]` | Trade currencies P2P with escrow protection | `vault.command.exchange` | `/p2pexchange`, `/exchangemarket` |
 | `/gift <amount> [currency] [player]` | Create nominative or open physical gift packets | `vault.command.gift` | `/cadeau` |
 
-**Additional Permissions:** `vault.command.exchange` (use `/vx exchange`), `vault.firewall.bypass` (bypass transaction firewall checks), `vault.admin.rollback` (execute anti-dupe money-flow rollbacks).
+**Additional Permissions:** `vault.command.exchange` (use `/vx exchange`), `vault.firewall.bypass` (bypass transaction firewall checks), `vault.admin.rollback` (execute anti-dupe money-flow rollbacks), `vault.pay.bypass-toggle` (pay players with `/paytoggle` disabled), `vault.pay.bypass-cooldown` (bypass `/pay` cooldown).
 
 ---
 

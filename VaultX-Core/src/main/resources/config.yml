@@ -55,6 +55,31 @@ economy:
   # Display a financial summary shortly after player login
   login-summary: true
 
+  # Starting balance granted on a player's first join (scalar for 'default', or per-currency map)
+  # Set to 0.0 to disable.
+  starting-balance: 0.0
+
+  # Maximum balance cap per player (0.0 = unlimited). Can also be a per-currency map.
+  max-balance: 0.0
+
+  # Minimum balance allowed (0.0 = no debt, negative value e.g. -500.0 = overdraft limit).
+  min-balance: 0.0
+
+# =======================================================
+# Player Payment (/pay) QoL & Anti-Spam Settings
+# =======================================================
+pay:
+  # Minimum amount required per /pay transfer (anti-spam)
+  min-amount: 1.0
+  # Maximum amount allowed per /pay transfer (0.0 = unlimited)
+  max-amount: 0.0
+  # Cooldown in seconds between outgoing /pay transfers (0 = disabled, bypass: vault.pay.bypass-cooldown)
+  cooldown-seconds: 3
+  # Require /pay confirm when sending at least this amount (0.0 = disabled)
+  confirm-threshold: 50000.0
+  # How many seconds a pending /pay confirm prompt stays valid
+  confirm-timeout-seconds: 30
+
 # =======================================================
 # Dynamic Pricing API & Inflation Engine
 # =======================================================
@@ -455,6 +480,12 @@ commands:
     name: "pay"
     permission: "vault.command.pay"
     aliases: []
+  paytoggle:
+    enabled: true
+    name: "paytoggle"
+    permission: "vault.command.paytoggle"
+    aliases:
+      - "togglepay"
   baltop:
     enabled: true
     name: "baltop"

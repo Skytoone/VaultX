@@ -417,6 +417,33 @@ public class VaultRedisManager {
         return failoverManager.getCustomCurrencyBalance(uuid, currency);
     }
 
+    public java.util.Map<String, Double> getAllCustomCurrencyBalances(UUID uuid) {
+        if (uuid == null) {
+            return java.util.Collections.emptyMap();
+        }
+        if (!isOnline()) {
+            return failoverManager.getAllCustomCurrencyBalances(uuid);
+        }
+        try (redis.clients.jedis.Jedis jedis = pool.getResource()) {
+            java.util.Map<String, String> raw = jedis.hgetAll("vaultx:balances:" + uuid.toString());
+            if (raw != null && !raw.isEmpty()) {
+                java.util.Map<String, Double> result = new java.util.HashMap<>(raw.size());
+                for (java.util.Map.Entry<String, String> entry : raw.entrySet()) {
+                    if (entry.getKey() != null && entry.getValue() != null) {
+                        try {
+                            result.put(entry.getKey().toLowerCase(), Double.parseDouble(entry.getValue()));
+                        } catch (NumberFormatException ignored) {
+                        }
+                    }
+                }
+                return result;
+            }
+        } catch (Exception e) {
+            // Fallback
+        }
+        return failoverManager.getAllCustomCurrencyBalances(uuid);
+    }
+
     public void setCustomCurrencyBalance(final UUID uuid, final String currency, final double balance) {
         final long timestamp = System.currentTimeMillis();
         redisExecutor.submit(new Runnable() {

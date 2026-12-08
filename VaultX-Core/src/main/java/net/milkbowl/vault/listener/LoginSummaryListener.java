@@ -1,5 +1,6 @@
 package net.milkbowl.vault.listener;
 
+import net.milkbowl.vault.Vault;
 import net.milkbowl.vault.bootstrap.ServiceRegistry;
 import net.milkbowl.vault.economy.VaultStakingAPI;
 import net.milkbowl.vault.util.FoliaScheduler;
@@ -43,14 +44,18 @@ public class LoginSummaryListener implements Listener {
             if (registry.getMailboxManager() != null) {
                 int mailCount = registry.getMailboxManager().getPendingMail(uuid).size();
                 if (mailCount > 0) {
-                    lines.add("§e• §fMailbox: §a" + mailCount + " §7pending offline payment(s) (§e/mailbox§7)");
+                    lines.add(Vault.getMessage("login-summary.mailbox",
+                                    "§e• §fMailbox: §a%count% §7pending offline payment(s) (§e/mailbox§7)")
+                            .replace("%count%", String.valueOf(mailCount)));
                 }
             }
 
             if (registry.getInvoiceManager() != null) {
                 int invCount = registry.getInvoiceManager().getPendingInvoices(uuid).size();
                 if (invCount > 0) {
-                    lines.add("§e• §fInvoices: §c" + invCount + " §7pending payment request(s) (§e/invoice list§7)");
+                    lines.add(Vault.getMessage("login-summary.invoices",
+                                    "§e• §fInvoices: §c%count% §7pending payment request(s) (§e/invoice list§7)")
+                            .replace("%count%", String.valueOf(invCount)));
                 }
             }
 
@@ -62,7 +67,9 @@ public class LoginSummaryListener implements Listener {
                             .filter(s -> !s.isClaimed() && now >= s.stakedAtMs() + s.lockPeriodMs())
                             .count();
                     if (matured > 0) {
-                        lines.add("§e• §fStaking: §a" + matured + " §7matured deposit(s) ready to claim (§e/staking§7)");
+                        lines.add(Vault.getMessage("login-summary.staking",
+                                        "§e• §fStaking: §a%count% §7matured deposit(s) ready to claim (§e/staking§7)")
+                                .replace("%count%", String.valueOf(matured)));
                     }
                 } catch (Throwable ignored) {
                 }
@@ -73,7 +80,9 @@ public class LoginSummaryListener implements Listener {
                     var loans = registry.getFailoverManager().getLoansForPlayer(uuid);
                     long activeLoans = loans.stream().filter(l -> "ACTIVE".equalsIgnoreCase(l.status)).count();
                     if (activeLoans > 0) {
-                        lines.add("§e• §fLoans: §6" + activeLoans + " §7active loan(s) (§e/loan§7)");
+                        lines.add(Vault.getMessage("login-summary.loans",
+                                        "§e• §fLoans: §6%count% §7active loan(s) (§e/loan§7)")
+                                .replace("%count%", String.valueOf(activeLoans)));
                     }
                 } catch (Throwable ignored) {
                 }
@@ -83,11 +92,11 @@ public class LoginSummaryListener implements Listener {
 
             FoliaScheduler.runEntitySync(plugin, player, () -> {
                 if (!player.isOnline()) return;
-                player.sendMessage("§6§m───────§r §6§lVaultX Financial Summary §6§m───────");
+                player.sendMessage(Vault.getMessage("login-summary.header", "§6§m───────§r §6§lVaultX Financial Summary §6§m───────"));
                 for (String line : lines) {
                     player.sendMessage(line);
                 }
-                player.sendMessage("§6§m────────────────────────────────────");
+                player.sendMessage(Vault.getMessage("login-summary.footer", "§6§m────────────────────────────────────"));
             });
         }, 60L);
     }

@@ -60,6 +60,7 @@ public class OptimizedEconomy implements MultiCurrencyEconomy {
     private final EconomyLockService economyLockService;
     private final AdvancedBankingService advancedBankingService;
     private final net.milkbowl.vault.economy.service.TransactionExecutorService transactionExecutorService;
+    private final net.milkbowl.vault.economy.service.EconomyLimitsConfig limitsConfig;
 
     public long getCacheHits() {
         return balanceCacheManager.getCacheHits();
@@ -110,8 +111,17 @@ public class OptimizedEconomy implements MultiCurrencyEconomy {
                 ? registry.getAdvancedBankingService()
                 : new AdvancedBankingService(plugin, asyncExecutor);
         this.transactionExecutorService = new net.milkbowl.vault.economy.service.TransactionExecutorService(plugin, balanceCacheManager, debugTransactions);
+        this.limitsConfig = new net.milkbowl.vault.economy.service.EconomyLimitsConfig(plugin);
 
         preloadBanks();
+    }
+
+    public net.milkbowl.vault.economy.service.EconomyLimitsConfig getLimitsConfig() {
+        return limitsConfig;
+    }
+
+    public void reloadLimitsConfig() {
+        limitsConfig.reload();
     }
 
     public BalanceCacheManager getBalanceCacheManager() {
@@ -201,10 +211,14 @@ public class OptimizedEconomy implements MultiCurrencyEconomy {
 
     private EconomyResponse withdrawNativeDefault(OfflinePlayer player, double amount) {
         double current = getNativeDefaultBalance(player);
-        if (net.milkbowl.vault.util.MoneyMath.compare(current, amount) < 0) {
+        double minBal = limitsConfig.getMinBalance("default");
+        double remaining = net.milkbowl.vault.util.MoneyMath.subtract(current, amount);
+        if (net.milkbowl.vault.util.MoneyMath.compare(remaining, minBal) < 0) {
             return new EconomyResponse(0, current, EconomyResponse.ResponseType.FAILURE, "Not enough funds");
         }
-        double newBal = net.milkbowl.vault.util.MoneyMath.subtractNonNegative(current, amount);
+        double newBal = minBal >= 0.0
+                ? net.milkbowl.vault.util.MoneyMath.subtractNonNegative(current, amount)
+                : remaining;
         saveCustomCurrencyBalance(player, "default", newBal);
         return new EconomyResponse(amount, newBal, EconomyResponse.ResponseType.SUCCESS, "");
     }
@@ -212,8 +226,50 @@ public class OptimizedEconomy implements MultiCurrencyEconomy {
     private EconomyResponse depositNativeDefault(OfflinePlayer player, double amount) {
         double current = getNativeDefaultBalance(player);
         double newBal = net.milkbowl.vault.util.MoneyMath.add(current, amount);
+        double maxBal = limitsConfig.getMaxBalance("default");
+        if (maxBal > 0 && net.milkbowl.vault.util.MoneyMath.compare(newBal, maxBal) > 0) {
+            return new EconomyResponse(0, current, EconomyResponse.ResponseType.FAILURE, "Maximum balance exceeded");
+        }
         saveCustomCurrencyBalance(player, "default", newBal);
         return new EconomyResponse(amount, newBal, EconomyResponse.ResponseType.SUCCESS, "");
+    }
+
+    private EconomyResponse depositWithDelegateLimit(OfflinePlayer player, String worldName, double amount) {
+        double maxBal = limitsConfig.getMaxBalance("default");
+        if (maxBal > 0) {
+            double current = worldName != null ? delegate.getBalance(player, worldName) : delegate.getBalance(player);
+            if (net.milkbowl.vault.util.MoneyMath.compare(net.milkbowl.vault.util.MoneyMath.add(current, amount), maxBal) > 0) {
+                return new EconomyResponse(0, current, EconomyResponse.ResponseType.FAILURE, "Maximum balance exceeded");
+            }
+        }
+        return worldName != null ? delegate.depositPlayer(player, worldName, amount) : delegate.depositPlayer(player, amount);
+    }
+
+    public void applyStartingBalancesIfNew(Player player, boolean firstJoin) {
+        if (!firstJoin || player == null || !limitsConfig.hasAnyStartingBalance()) {
+            return;
+        }
+        final UUID uuid = player.getUniqueId();
+        final Map<String, Double> starts = limitsConfig.getAllStartingBalances();
+        net.milkbowl.vault.util.FoliaScheduler.runAsync(plugin, () -> {
+            var fm = net.milkbowl.vault.Vault.getFailoverManager();
+            for (Map.Entry<String, Double> entry : starts.entrySet()) {
+                String curr = entry.getKey();
+                double amount = entry.getValue();
+                if (amount <= 0.0) continue;
+                if ("default".equals(curr)) {
+                    if (delegate != null) {
+                        if (net.milkbowl.vault.util.MoneyMath.compare(delegate.getBalance(player), 0.0) == 0) {
+                            depositPlayer(player, amount);
+                        }
+                    } else if (fm == null || !fm.hasCustomCurrencyAccount(uuid, "default")) {
+                        depositPlayer(player, amount);
+                    }
+                } else if (fm == null || !fm.hasCustomCurrencyAccount(uuid, curr)) {
+                    depositCurrencyPlayer(player, curr, amount);
+                }
+            }
+        });
     }
 
     public Map<String, Double> getBankBalances() {
@@ -240,6 +296,10 @@ public class OptimizedEconomy implements MultiCurrencyEconomy {
                 creditManager.invalidatePlayer(uuid);
             balanceCacheManager.invalidateCache(player);
         }
+    }
+
+    public void clearAllCaches() {
+        balanceCacheManager.clearAllBalanceCaches();
     }
 
     public void shutdown() {
@@ -354,7 +414,7 @@ public class OptimizedEconomy implements MultiCurrencyEconomy {
     @Override
     public EconomyResponse depositPlayer(OfflinePlayer player, double amount) {
         return executeTransaction(player, amount, null, "DEPOSIT", TransactionType.DEPOSIT,
-                () -> (delegate != null) ? delegate.depositPlayer(player, amount)
+                () -> (delegate != null) ? depositWithDelegateLimit(player, null, amount)
                         : depositNativeDefault(player, amount));
     }
 
@@ -384,7 +444,7 @@ public class OptimizedEconomy implements MultiCurrencyEconomy {
     @Override
     public EconomyResponse depositPlayer(OfflinePlayer player, String worldName, double amount) {
         return executeTransaction(player, amount, null, "DEPOSIT", TransactionType.DEPOSIT,
-                () -> (delegate != null) ? delegate.depositPlayer(player, worldName, amount)
+                () -> (delegate != null) ? depositWithDelegateLimit(player, worldName, amount)
                         : depositNativeDefault(player, amount));
     }
 
@@ -456,25 +516,35 @@ public class OptimizedEconomy implements MultiCurrencyEconomy {
     @Override
     public boolean has(String playerName, double amount) {
         if (Double.isNaN(amount) || Double.isInfinite(amount) || amount < 0) return false;
-        return getBalance(playerName) >= amount;
+        double minBal = limitsConfig.getMinBalance("default");
+        return net.milkbowl.vault.util.MoneyMath.compare(
+                net.milkbowl.vault.util.MoneyMath.subtract(getBalance(playerName), amount), minBal) >= 0;
     }
 
     @Override
     public boolean has(OfflinePlayer player, double amount) {
         if (Double.isNaN(amount) || Double.isInfinite(amount) || amount < 0) return false;
-        return getBalance(player) >= amount;
+        double minBal = limitsConfig.getMinBalance("default");
+        return net.milkbowl.vault.util.MoneyMath.compare(
+                net.milkbowl.vault.util.MoneyMath.subtract(getBalance(player), amount), minBal) >= 0;
     }
 
     @Override
     public boolean has(String playerName, String worldName, double amount) {
         if (Double.isNaN(amount) || Double.isInfinite(amount) || amount < 0) return false;
-        return delegate != null ? delegate.has(playerName, worldName, amount) : (getBalance(playerName) >= amount);
+        if (delegate != null) return delegate.has(playerName, worldName, amount);
+        double minBal = limitsConfig.getMinBalance("default");
+        return net.milkbowl.vault.util.MoneyMath.compare(
+                net.milkbowl.vault.util.MoneyMath.subtract(getBalance(playerName), amount), minBal) >= 0;
     }
 
     @Override
     public boolean has(OfflinePlayer player, String worldName, double amount) {
         if (Double.isNaN(amount) || Double.isInfinite(amount) || amount < 0) return false;
-        return delegate != null ? delegate.has(player, worldName, amount) : (getBalance(player) >= amount);
+        if (delegate != null) return delegate.has(player, worldName, amount);
+        double minBal = limitsConfig.getMinBalance("default");
+        return net.milkbowl.vault.util.MoneyMath.compare(
+                net.milkbowl.vault.util.MoneyMath.subtract(getBalance(player), amount), minBal) >= 0;
     }
 
     @Override
@@ -601,18 +671,25 @@ public class OptimizedEconomy implements MultiCurrencyEconomy {
 
     @Override
     public EconomyResponse withdrawCurrencyPlayer(OfflinePlayer player, String currency, double amount) {
-        return executeTransaction(player, amount, currency, "WITHDRAW_" + currency, TransactionType.WITHDRAW,
-                () -> withdrawCurrencyInternal(player, currency, amount));
+        boolean[] autoConvertEligible = new boolean[1];
+        EconomyResponse res = executeTransaction(player, amount, currency, "WITHDRAW_" + currency, TransactionType.WITHDRAW,
+                () -> withdrawCurrencyInternal(player, currency, amount, autoConvertEligible));
+        if (!res.transactionSuccess() && autoConvertEligible[0]
+                && exchangeService.isAutoConvertEnabled()
+                && currency != null && !currency.equalsIgnoreCase("default")) {
+            return exchangeService.handleAutoConvertWithdraw(player, currency, amount,
+                    this::getBalance,
+                    this::withdrawPlayer,
+                    c -> getCurrencyBalance(player, c));
+        }
+        return res;
     }
 
-    private EconomyResponse withdrawCurrencyInternal(OfflinePlayer player, String currency, double amount) {
+    private EconomyResponse withdrawCurrencyInternal(OfflinePlayer player, String currency, double amount, boolean[] autoConvertEligible) {
         EconomyResponse delegateRes = currencyService.invokeDelegateWithdrawCurrency(delegate, player, currency, amount);
         if (delegateRes != null) {
-            if (!delegateRes.transactionSuccess() && exchangeService.isAutoConvertEnabled()) {
-                return exchangeService.handleAutoConvertWithdraw(player, currency, amount,
-                        this::getBalance,
-                        this::withdrawPlayer,
-                        c -> getCurrencyBalance(player, c));
+            if (!delegateRes.transactionSuccess() && autoConvertEligible != null) {
+                autoConvertEligible[0] = true;
             }
             return delegateRes;
         }
@@ -620,16 +697,20 @@ public class OptimizedEconomy implements MultiCurrencyEconomy {
             return (delegate != null) ? delegate.withdrawPlayer(player, amount)
                     : withdrawNativeDefault(player, amount);
         }
-        double bal = getCurrencyBalance(player, currency);
-        if (net.milkbowl.vault.util.MoneyMath.compare(bal, amount) >= 0) {
-            bal = net.milkbowl.vault.util.MoneyMath.subtractNonNegative(bal, amount);
-            saveCustomCurrencyBalance(player, currency, bal);
-            return new EconomyResponse(amount, bal, EconomyResponse.ResponseType.SUCCESS, "");
-        } else if (exchangeService.isAutoConvertEnabled()) {
-            return exchangeService.handleAutoConvertWithdraw(player, currency, amount,
-                    this::getBalance,
-                    this::withdrawPlayer,
-                    c -> getCurrencyBalance(player, c));
+        double bal = balanceCacheManager.hasStorageBackend()
+                ? balanceCacheManager.resolveStorageBalance(player.getUniqueId(), currency)
+                : getCurrencyBalance(player, currency);
+        double minBal = limitsConfig.getMinBalance(currency);
+        double remaining = net.milkbowl.vault.util.MoneyMath.subtract(bal, amount);
+        if (net.milkbowl.vault.util.MoneyMath.compare(remaining, minBal) >= 0) {
+            double newBal = minBal >= 0.0
+                    ? net.milkbowl.vault.util.MoneyMath.subtractNonNegative(bal, amount)
+                    : remaining;
+            saveCustomCurrencyBalance(player, currency, newBal);
+            return new EconomyResponse(amount, newBal, EconomyResponse.ResponseType.SUCCESS, "");
+        }
+        if (autoConvertEligible != null) {
+            autoConvertEligible[0] = true;
         }
         return new EconomyResponse(0, bal, EconomyResponse.ResponseType.FAILURE, "Not enough funds");
     }
@@ -649,15 +730,31 @@ public class OptimizedEconomy implements MultiCurrencyEconomy {
     }
 
     private EconomyResponse depositCurrencyInternal(OfflinePlayer player, String currency, double amount) {
-        EconomyResponse delegateRes = currencyService.invokeDelegateDepositCurrency(delegate, player, currency, amount);
-        if (delegateRes != null) {
-            return delegateRes;
-        }
         if (currency.equalsIgnoreCase("default")) {
-            return (delegate != null) ? delegate.depositPlayer(player, amount)
+            return (delegate != null) ? depositWithDelegateLimit(player, null, amount)
                     : depositNativeDefault(player, amount);
         }
-        double bal = net.milkbowl.vault.util.MoneyMath.add(getCurrencyBalance(player, currency), amount);
+        double maxBal = limitsConfig.getMaxBalance(currency);
+        if (delegate != null) {
+            if (maxBal > 0) {
+                Double delegateBal = currencyService.invokeDelegateGetCurrencyBalance(delegate, player, currency);
+                if (delegateBal != null
+                        && net.milkbowl.vault.util.MoneyMath.compare(net.milkbowl.vault.util.MoneyMath.add(delegateBal, amount), maxBal) > 0) {
+                    return new EconomyResponse(0, delegateBal, EconomyResponse.ResponseType.FAILURE, "Maximum balance exceeded");
+                }
+            }
+            EconomyResponse delegateRes = currencyService.invokeDelegateDepositCurrency(delegate, player, currency, amount);
+            if (delegateRes != null) {
+                return delegateRes;
+            }
+        }
+        double current = balanceCacheManager.hasStorageBackend()
+                ? balanceCacheManager.resolveStorageBalance(player.getUniqueId(), currency)
+                : getCurrencyBalance(player, currency);
+        double bal = net.milkbowl.vault.util.MoneyMath.add(current, amount);
+        if (maxBal > 0 && net.milkbowl.vault.util.MoneyMath.compare(bal, maxBal) > 0) {
+            return new EconomyResponse(0, current, EconomyResponse.ResponseType.FAILURE, "Maximum balance exceeded");
+        }
         saveCustomCurrencyBalance(player, currency, bal);
         return new EconomyResponse(amount, bal, EconomyResponse.ResponseType.SUCCESS, "");
     }
@@ -678,17 +775,24 @@ public class OptimizedEconomy implements MultiCurrencyEconomy {
     @Override
     public boolean hasCurrency(OfflinePlayer player, String currency, double amount) {
         if (Double.isNaN(amount) || Double.isInfinite(amount) || amount < 0) return false;
-        return getCurrencyBalance(player, currency) >= amount;
+        String curr = (currency == null || currency.isEmpty()) ? "default" : currency.toLowerCase();
+        double minBal = limitsConfig.getMinBalance(curr);
+        return net.milkbowl.vault.util.MoneyMath.compare(
+                net.milkbowl.vault.util.MoneyMath.subtract(getCurrencyBalance(player, currency), amount), minBal) >= 0;
     }
 
     /**
      * Atomically sets a player's balance for a given currency to an exact target value (used for snapshot rollbacks).
      */
     public EconomyResponse setCurrencyBalance(OfflinePlayer player, String currency, double targetBalance) {
-        if (player == null || Double.isNaN(targetBalance) || Double.isInfinite(targetBalance) || targetBalance < 0) {
+        String curr = (currency == null || currency.isEmpty()) ? "default" : currency.toLowerCase();
+        double minBal = limitsConfig.getMinBalance(curr);
+        double maxBal = limitsConfig.getMaxBalance(curr);
+        if (player == null || Double.isNaN(targetBalance) || Double.isInfinite(targetBalance)
+                || net.milkbowl.vault.util.MoneyMath.compare(targetBalance, minBal) < 0
+                || (maxBal > 0 && net.milkbowl.vault.util.MoneyMath.compare(targetBalance, maxBal) > 0)) {
             return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Invalid player or target balance");
         }
-        String curr = (currency == null || currency.isEmpty()) ? "default" : currency.toLowerCase();
         boolean isDefault = "default".equals(curr);
         String cacheCurr = isDefault ? null : curr;
 
@@ -769,7 +873,7 @@ public class OptimizedEconomy implements MultiCurrencyEconomy {
                 this::getBalance,
                 c -> getCurrencyBalance(from, c),
                 () -> {
-                    EconomyResponse wRes = withdrawCurrencyInternal(from, curr, amount);
+                    EconomyResponse wRes = withdrawCurrencyInternal(from, curr, amount, null);
                     if (!wRes.transactionSuccess()) {
                         return wRes;
                     }

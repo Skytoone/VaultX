@@ -17,14 +17,14 @@ import java.util.Map;
 public class CommandRegistrationManager {
 
     private static final String[] ECONOMY_COMMANDS = {
-            "money", "pay", "baltop", "bank", "loan",
+            "money", "pay", "paytoggle", "baltop", "bank", "loan",
             "mailbox", "escrow", "stocks", "exchange", "eco", "check",
             "payday", "transactions", "subscribe", "dynamicpricing",
             "blackmarket", "discord", "invoice", "lottery", "orderbook", "gift"
     };
 
     private static final java.util.Set<String> ESSENTIALS_CONFLICTING_COMMANDS = java.util.Set.of(
-            "money", "pay", "baltop", "eco"
+            "money", "pay", "paytoggle", "baltop", "eco"
     );
 
     private static String moduleForCommand(String commandName) {

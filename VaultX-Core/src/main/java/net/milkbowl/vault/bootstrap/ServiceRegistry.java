@@ -63,6 +63,7 @@ public class ServiceRegistry {
     private net.milkbowl.vault.economy.LotteryManager lotteryManager;
     private net.milkbowl.vault.economy.CurrencyOrderBookManager currencyOrderBookManager;
     private net.milkbowl.vault.economy.GiftManager giftManager;
+    private net.milkbowl.vault.economy.PaySettingsManager paySettingsManager;
     private java.util.concurrent.ExecutorService sharedAsyncExecutor;
 
     private final List<OptimizedEconomy> wrappedEconomies = new java.util.concurrent.CopyOnWriteArrayList<>();
@@ -82,6 +83,9 @@ public class ServiceRegistry {
 
     public net.milkbowl.vault.economy.GiftManager getGiftManager() { return giftManager; }
     public void setGiftManager(net.milkbowl.vault.economy.GiftManager giftManager) { this.giftManager = giftManager; }
+
+    public net.milkbowl.vault.economy.PaySettingsManager getPaySettingsManager() { return paySettingsManager; }
+    public void setPaySettingsManager(net.milkbowl.vault.economy.PaySettingsManager paySettingsManager) { this.paySettingsManager = paySettingsManager; }
 
     public void setFirewall(TransactionFirewall firewall) {
         this.firewall = firewall;
@@ -397,6 +401,11 @@ public class ServiceRegistry {
         if (stockExchangeManager != null) closeQuietly(plugin, "StockExchangeManager", stockExchangeManager::close);
         if (loanManager != null) closeQuietly(plugin, "LoanManager", loanManager::close);
         if (bankBackupManager != null) closeQuietly(plugin, "BankBackupManager", bankBackupManager::close);
+        if (lotteryManager != null) closeQuietly(plugin, "LotteryManager", lotteryManager::close);
+        if (invoiceManager != null) closeQuietly(plugin, "InvoiceManager", invoiceManager::clear);
+        if (currencyOrderBookManager != null) closeQuietly(plugin, "CurrencyOrderBookManager", currencyOrderBookManager::clear);
+        if (giftManager != null) closeQuietly(plugin, "GiftManager", giftManager::clear);
+        if (paySettingsManager != null) closeQuietly(plugin, "PaySettingsManager", paySettingsManager::clear);
         if (failoverManager != null) closeQuietly(plugin, "LocalFailoverManager", failoverManager::close);
         if (firewall != null) closeQuietly(plugin, "TransactionFirewall", firewall::close);
 
@@ -431,6 +440,11 @@ public class ServiceRegistry {
         creditManager = null;
         corporationManager = null;
         advancedBankingService = null;
+        invoiceManager = null;
+        lotteryManager = null;
+        currencyOrderBookManager = null;
+        giftManager = null;
+        paySettingsManager = null;
         sharedAsyncExecutor = null;
     }
 

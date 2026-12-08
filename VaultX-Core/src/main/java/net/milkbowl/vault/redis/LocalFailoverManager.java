@@ -96,6 +96,18 @@ public class LocalFailoverManager {
         return storageRepository.getEnterpriseBankingRepository();
     }
 
+    public net.milkbowl.vault.persistence.repository.CommunityEconomyRepository getCommunityEconomyRepository() {
+        return storageRepository.getCommunityEconomyRepository();
+    }
+
+    public void savePayToggle(UUID uuid, boolean disabled) {
+        getCommunityEconomyRepository().savePayToggle(uuid, disabled);
+    }
+
+    public java.util.Set<UUID> loadPayToggleDisabled() {
+        return getCommunityEconomyRepository().loadPayToggleDisabled();
+    }
+
     public void close() {
         if (instance == this) {
             instance = null;
@@ -167,6 +179,10 @@ public class LocalFailoverManager {
 
     public double getCustomCurrencyBalance(UUID uuid, String currency) {
         return getAccountRepository().getCustomCurrencyBalance(uuid, currency);
+    }
+
+    public Map<String, Double> getAllCustomCurrencyBalances(UUID uuid) {
+        return getAccountRepository().getAllCustomCurrencyBalances(uuid);
     }
 
     public void saveUuidCache(String name, UUID uuid) {
@@ -490,6 +506,18 @@ public class LocalFailoverManager {
 
     public List<VaultRedisManager.LeaderboardEntry> getLocalLeaderboard(String currency, int limit) {
         return getAccountRepository().getLocalLeaderboard(currency, limit);
+    }
+
+    public void invalidateLeaderboardCache(String currency) {
+        getAccountRepository().invalidateLeaderboardCache(currency);
+    }
+
+    public boolean hasCustomCurrencyAccount(UUID uuid, String currency) {
+        return getAccountRepository().hasCustomCurrencyAccount(uuid, currency);
+    }
+
+    public int resetCurrencyBalances(String currency, double targetBalance, long timestamp) {
+        return getAccountRepository().resetCurrencyBalances(currency, targetBalance, timestamp);
     }
 
     public void saveDiscordLink(UUID uuid, String discordTag) {

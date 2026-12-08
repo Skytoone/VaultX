@@ -37,6 +37,15 @@ permissions:
   vault.command.pay:
     description: Allows sending money to other players
     default: true
+  vault.command.paytoggle:
+    description: Allows toggling incoming /pay transfers
+    default: true
+  vault.pay.bypass-toggle:
+    description: Allows sending /pay transfers to players who disabled payments
+    default: op
+  vault.pay.bypass-cooldown:
+    description: Allows bypassing the /pay anti-spam cooldown
+    default: op
   vault.top:
     description: Allows players to check the wealth leaderboard
     default: true

@@ -5,6 +5,7 @@ import net.milkbowl.vault.persistence.repository.AccountRepository;
 import net.milkbowl.vault.persistence.repository.AuditRepository;
 import net.milkbowl.vault.persistence.repository.BankRepository;
 import net.milkbowl.vault.persistence.repository.BlackMarketRepository;
+import net.milkbowl.vault.persistence.repository.CommunityEconomyRepository;
 import net.milkbowl.vault.persistence.repository.EnterpriseBankingRepository;
 import net.milkbowl.vault.persistence.repository.LoanRepository;
 import net.milkbowl.vault.persistence.repository.MailboxRepository;
@@ -36,6 +37,7 @@ public class FailoverStorageRepository {
     private final BlackMarketRepository blackMarketRepository;
     private final StakingAuctionRepository stakingAuctionRepository;
     private final EnterpriseBankingRepository enterpriseBankingRepository;
+    private final CommunityEconomyRepository communityEconomyRepository;
 
     public FailoverStorageRepository(Plugin plugin) {
         this.plugin = plugin;
@@ -49,6 +51,7 @@ public class FailoverStorageRepository {
         this.blackMarketRepository = new BlackMarketRepository(dbManager);
         this.stakingAuctionRepository = new StakingAuctionRepository(dbManager);
         this.enterpriseBankingRepository = new EnterpriseBankingRepository(dbManager);
+        this.communityEconomyRepository = new CommunityEconomyRepository(dbManager);
     }
 
     public Plugin getPlugin() {
@@ -93,6 +96,10 @@ public class FailoverStorageRepository {
 
     public EnterpriseBankingRepository getEnterpriseBankingRepository() {
         return enterpriseBankingRepository;
+    }
+
+    public CommunityEconomyRepository getCommunityEconomyRepository() {
+        return communityEconomyRepository;
     }
 
     public void close() {

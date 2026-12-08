@@ -31,8 +31,64 @@ public class CurrencyService implements VaultCurrencyRegistry, VaultFormatAPI {
     private final String formatPosition;
     private final boolean formatUseShort;
     private final char formatDecSep;
+    private final char formatThousandSep;
+    private final int formatDecimals;
+    private final String formatCacheKey;
 
-    private final ThreadLocal<DecimalFormat> cachedDecimalFormat = new ThreadLocal<>();
+    private record FormatPair(String key, DecimalFormat main, DecimalFormat shortFmt) {}
+
+    private static final ThreadLocal<FormatPair> CACHED_FORMAT_PAIR = new ThreadLocal<>();
+
+    private static final ClassValue<DelegateMethods> DELEGATE_METHODS = new ClassValue<>() {
+        @Override
+        protected DelegateMethods computeValue(Class<?> type) {
+            return new DelegateMethods(type);
+        }
+    };
+
+    private static final class DelegateMethods {
+        final java.lang.reflect.Method getBalOffline;
+        final java.lang.reflect.Method getBalName;
+        final java.lang.reflect.Method withdrawOffline;
+        final java.lang.reflect.Method depositOffline;
+        final java.lang.reflect.Method hasAccountOffline;
+
+        DelegateMethods(Class<?> cls) {
+            java.lang.reflect.Method gbo = findMethod(cls, "getCurrencyBalance", OfflinePlayer.class, String.class);
+            if (gbo == null) {
+                gbo = findMethod(cls, "getBalance", OfflinePlayer.class, String.class);
+            }
+            java.lang.reflect.Method gbn = findMethod(cls, "getCurrencyBalance", String.class, String.class);
+            if (gbn == null) {
+                gbn = findMethod(cls, "getBalance", String.class, String.class);
+            }
+            java.lang.reflect.Method wo = findMethod(cls, "withdrawCurrencyPlayer", OfflinePlayer.class, String.class, double.class);
+            if (wo == null) {
+                wo = findMethod(cls, "withdrawPlayer", OfflinePlayer.class, String.class, double.class);
+            }
+            java.lang.reflect.Method dep = findMethod(cls, "depositCurrencyPlayer", OfflinePlayer.class, String.class, double.class);
+            if (dep == null) {
+                dep = findMethod(cls, "depositPlayer", OfflinePlayer.class, String.class, double.class);
+            }
+            java.lang.reflect.Method ha = findMethod(cls, "hasCurrencyAccount", OfflinePlayer.class, String.class);
+            if (ha == null) {
+                ha = findMethod(cls, "hasAccount", OfflinePlayer.class, String.class);
+            }
+            this.getBalOffline = gbo;
+            this.getBalName = gbn;
+            this.withdrawOffline = wo;
+            this.depositOffline = dep;
+            this.hasAccountOffline = ha;
+        }
+
+        private static java.lang.reflect.Method findMethod(Class<?> cls, String name, Class<?>... params) {
+            try {
+                return cls.getMethod(name, params);
+            } catch (NoSuchMethodException e) {
+                return null;
+            }
+        }
+    }
 
     public CurrencyService(Plugin plugin) {
         this.plugin = plugin;
@@ -41,27 +97,33 @@ public class CurrencyService implements VaultCurrencyRegistry, VaultFormatAPI {
         this.formatPosition = plugin != null ? plugin.getConfig().getString("formatting.symbol-position", "AFTER") : "AFTER";
         this.formatUseShort = plugin != null && plugin.getConfig().getBoolean("formatting.use-short-format", false);
         String decSepStr = plugin != null ? plugin.getConfig().getString("formatting.decimal-separator", ".") : ".";
+        String thousandSepStr = plugin != null ? plugin.getConfig().getString("formatting.thousands-separator", ",") : ",";
         this.formatDecSep = (decSepStr != null && !decSepStr.isEmpty()) ? decSepStr.charAt(0) : '.';
+        this.formatThousandSep = (thousandSepStr != null && !thousandSepStr.isEmpty()) ? thousandSepStr.charAt(0) : ',';
+        this.formatDecimals = plugin != null ? Math.max(0, plugin.getConfig().getInt("formatting.decimal-places", 2)) : 2;
+        this.formatCacheKey = this.formatDecSep + "|" + this.formatThousandSep + "|" + this.formatDecimals;
+    }
+
+    private FormatPair getFormatPair() {
+        FormatPair pair = CACHED_FORMAT_PAIR.get();
+        if (pair != null && formatCacheKey.equals(pair.key())) {
+            return pair;
+        }
+        DecimalFormatSymbols symbols = new DecimalFormatSymbols(Locale.US);
+        symbols.setDecimalSeparator(formatDecSep);
+        symbols.setGroupingSeparator(formatThousandSep);
+
+        DecimalFormat main = new DecimalFormat("#,##0" + (formatDecimals > 0 ? "." + "0".repeat(formatDecimals) : ""), symbols);
+        DecimalFormat shortFmt = new DecimalFormat("0.00", symbols);
+        shortFmt.setGroupingUsed(false);
+
+        pair = new FormatPair(formatCacheKey, main, shortFmt);
+        CACHED_FORMAT_PAIR.set(pair);
+        return pair;
     }
 
     private DecimalFormat getDecimalFormat() {
-        DecimalFormat df = cachedDecimalFormat.get();
-        if (df == null) {
-            String decSepStr = plugin != null ? plugin.getConfig().getString("formatting.decimal-separator", ".") : ".";
-            String thousandSepStr = plugin != null ? plugin.getConfig().getString("formatting.thousands-separator", ",") : ",";
-            int decimals = plugin != null ? plugin.getConfig().getInt("formatting.decimal-places", 2) : 2;
-
-            char decSep = (decSepStr != null && !decSepStr.isEmpty()) ? decSepStr.charAt(0) : '.';
-            char thousandSep = (thousandSepStr != null && !thousandSepStr.isEmpty()) ? thousandSepStr.charAt(0) : ',';
-
-            DecimalFormatSymbols symbols = new DecimalFormatSymbols(Locale.US);
-            symbols.setDecimalSeparator(decSep);
-            symbols.setGroupingSeparator(thousandSep);
-
-            df = new DecimalFormat("#,##0" + (decimals > 0 ? "." + "0".repeat(decimals) : ""), symbols);
-            cachedDecimalFormat.set(df);
-        }
-        return df;
+        return getFormatPair().main();
     }
 
     public boolean registerCurrency(String currency, CustomCurrencyProvider provider) {
@@ -219,15 +281,17 @@ public class CurrencyService implements VaultCurrencyRegistry, VaultFormatAPI {
             return delegate.format(amount);
 
         if (formatUseShort) {
+            double abs = Math.abs(amount);
+            FormatPair pair = getFormatPair();
             String formatted;
-            if (amount >= 1_000_000_000) {
-                formatted = String.format(Locale.US, "%.2fB", amount / 1_000_000_000.0).replace('.', formatDecSep);
-            } else if (amount >= 1_000_000) {
-                formatted = String.format(Locale.US, "%.2fM", amount / 1_000_000.0).replace('.', formatDecSep);
-            } else if (amount >= 1_000) {
-                formatted = String.format(Locale.US, "%.2fk", amount / 1_000.0).replace('.', formatDecSep);
+            if (abs >= 1_000_000_000.0) {
+                formatted = pair.shortFmt().format(amount / 1_000_000_000.0) + "B";
+            } else if (abs >= 1_000_000.0) {
+                formatted = pair.shortFmt().format(amount / 1_000_000.0) + "M";
+            } else if (abs >= 1_000.0) {
+                formatted = pair.shortFmt().format(amount / 1_000.0) + "k";
             } else {
-                formatted = getDecimalFormat().format(amount);
+                formatted = pair.main().format(amount);
             }
             return "BEFORE".equalsIgnoreCase(formatPosition) ? formatSymbol + formatted : formatted + formatSymbol;
         }
@@ -239,19 +303,15 @@ public class CurrencyService implements VaultCurrencyRegistry, VaultFormatAPI {
     public Double invokeDelegateGetCurrencyBalance(Economy delegate, OfflinePlayer player, String currency) {
         if (delegate == null)
             return null;
-        if (delegate instanceof MultiCurrencyEconomy) {
-            return ((MultiCurrencyEconomy) delegate).getCurrencyBalance(player, currency);
+        if (delegate instanceof MultiCurrencyEconomy multi) {
+            return multi.getCurrencyBalance(player, currency);
         }
-        try {
-            java.lang.reflect.Method m = delegate.getClass().getMethod("getCurrencyBalance", OfflinePlayer.class,
-                    String.class);
-            return (Double) m.invoke(delegate, player, currency);
-        } catch (Throwable ignored) {
-        }
-        try {
-            java.lang.reflect.Method m = delegate.getClass().getMethod("getBalance", OfflinePlayer.class, String.class);
-            return (Double) m.invoke(delegate, player, currency);
-        } catch (Throwable ignored) {
+        java.lang.reflect.Method m = DELEGATE_METHODS.get(delegate.getClass()).getBalOffline;
+        if (m != null) {
+            try {
+                return (Double) m.invoke(delegate, player, currency);
+            } catch (Throwable ignored) {
+            }
         }
         return null;
     }
@@ -259,18 +319,15 @@ public class CurrencyService implements VaultCurrencyRegistry, VaultFormatAPI {
     public Double invokeDelegateGetCurrencyBalance(Economy delegate, String playerName, String currency) {
         if (delegate == null)
             return null;
-        if (delegate instanceof MultiCurrencyEconomy) {
-            return ((MultiCurrencyEconomy) delegate).getCurrencyBalance(playerName, currency);
+        if (delegate instanceof MultiCurrencyEconomy multi) {
+            return multi.getCurrencyBalance(playerName, currency);
         }
-        try {
-            java.lang.reflect.Method m = delegate.getClass().getMethod("getCurrencyBalance", String.class, String.class);
-            return (Double) m.invoke(delegate, playerName, currency);
-        } catch (Throwable ignored) {
-        }
-        try {
-            java.lang.reflect.Method m = delegate.getClass().getMethod("getBalance", String.class, String.class);
-            return (Double) m.invoke(delegate, playerName, currency);
-        } catch (Throwable ignored) {
+        java.lang.reflect.Method m = DELEGATE_METHODS.get(delegate.getClass()).getBalName;
+        if (m != null) {
+            try {
+                return (Double) m.invoke(delegate, playerName, currency);
+            } catch (Throwable ignored) {
+            }
         }
         return null;
     }
@@ -278,20 +335,15 @@ public class CurrencyService implements VaultCurrencyRegistry, VaultFormatAPI {
     public EconomyResponse invokeDelegateWithdrawCurrency(Economy delegate, OfflinePlayer player, String currency, double amount) {
         if (delegate == null)
             return null;
-        if (delegate instanceof MultiCurrencyEconomy) {
-            return ((MultiCurrencyEconomy) delegate).withdrawCurrencyPlayer(player, currency, amount);
+        if (delegate instanceof MultiCurrencyEconomy multi) {
+            return multi.withdrawCurrencyPlayer(player, currency, amount);
         }
-        try {
-            java.lang.reflect.Method m = delegate.getClass().getMethod("withdrawCurrencyPlayer", OfflinePlayer.class,
-                    String.class, double.class);
-            return (EconomyResponse) m.invoke(delegate, player, currency, amount);
-        } catch (Throwable ignored) {
-        }
-        try {
-            java.lang.reflect.Method m = delegate.getClass().getMethod("withdrawPlayer", OfflinePlayer.class,
-                    String.class, double.class);
-            return (EconomyResponse) m.invoke(delegate, player, currency, amount);
-        } catch (Throwable ignored) {
+        java.lang.reflect.Method m = DELEGATE_METHODS.get(delegate.getClass()).withdrawOffline;
+        if (m != null) {
+            try {
+                return (EconomyResponse) m.invoke(delegate, player, currency, amount);
+            } catch (Throwable ignored) {
+            }
         }
         return null;
     }
@@ -299,40 +351,30 @@ public class CurrencyService implements VaultCurrencyRegistry, VaultFormatAPI {
     public EconomyResponse invokeDelegateDepositCurrency(Economy delegate, OfflinePlayer player, String currency, double amount) {
         if (delegate == null)
             return null;
-        if (delegate instanceof MultiCurrencyEconomy) {
-            return ((MultiCurrencyEconomy) delegate).depositCurrencyPlayer(player, currency, amount);
+        if (delegate instanceof MultiCurrencyEconomy multi) {
+            return multi.depositCurrencyPlayer(player, currency, amount);
         }
-        try {
-            java.lang.reflect.Method m = delegate.getClass().getMethod("depositCurrencyPlayer", OfflinePlayer.class,
-                    String.class, double.class);
-            return (EconomyResponse) m.invoke(delegate, player, currency, amount);
-        } catch (Throwable ignored) {
-        }
-        try {
-            java.lang.reflect.Method m = delegate.getClass().getMethod("depositPlayer", OfflinePlayer.class,
-                    String.class, double.class);
-            return (EconomyResponse) m.invoke(delegate, player, currency, amount);
-        } catch (Throwable ignored) {
+        java.lang.reflect.Method m = DELEGATE_METHODS.get(delegate.getClass()).depositOffline;
+        if (m != null) {
+            try {
+                return (EconomyResponse) m.invoke(delegate, player, currency, amount);
+            } catch (Throwable ignored) {
+            }
         }
         return null;
     }
 
     public boolean hasCurrencyAccount(Economy delegate, OfflinePlayer player, String currency) {
         if (delegate != null) {
-            if (delegate instanceof MultiCurrencyEconomy) {
-                return ((MultiCurrencyEconomy) delegate).hasCurrencyAccount(player, currency);
+            if (delegate instanceof MultiCurrencyEconomy multi) {
+                return multi.hasCurrencyAccount(player, currency);
             }
-            try {
-                java.lang.reflect.Method m = delegate.getClass().getMethod("hasCurrencyAccount", OfflinePlayer.class,
-                        String.class);
-                return (Boolean) m.invoke(delegate, player, currency);
-            } catch (Throwable ignored) {
-            }
-            try {
-                java.lang.reflect.Method m = delegate.getClass().getMethod("hasAccount", OfflinePlayer.class,
-                        String.class);
-                return (Boolean) m.invoke(delegate, player, currency);
-            } catch (Throwable ignored) {
+            java.lang.reflect.Method m = DELEGATE_METHODS.get(delegate.getClass()).hasAccountOffline;
+            if (m != null) {
+                try {
+                    return (Boolean) m.invoke(delegate, player, currency);
+                } catch (Throwable ignored) {
+                }
             }
         }
         return delegate != null ? delegate.hasAccount(player) : true;

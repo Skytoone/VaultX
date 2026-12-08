@@ -1,5 +1,6 @@
 package net.milkbowl.vault.economy;
 
+import net.milkbowl.vault.Vault;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.plugin.Plugin;
@@ -32,6 +33,18 @@ public class CurrencyOrderBookManager {
 
     public CurrencyOrderBookManager(Plugin plugin) {
         this.plugin = plugin;
+        var repo = getRepo();
+        if (repo != null) {
+            try {
+                orders.putAll(repo.loadAllOrders());
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private net.milkbowl.vault.persistence.repository.CommunityEconomyRepository getRepo() {
+        var fm = net.milkbowl.vault.redis.LocalFailoverManager.getInstance();
+        return fm != null ? fm.getCommunityEconomyRepository() : null;
     }
 
     public CurrencyOrder createOrder(OfflinePlayer seller, String sellCurrency, double sellAmount,
@@ -63,6 +76,10 @@ public class CurrencyOrderBookManager {
                 System.currentTimeMillis()
         );
         orders.put(id, order);
+        var repo = getRepo();
+        if (repo != null) {
+            repo.saveOrder(order);
+        }
         return order;
     }
 
@@ -72,13 +89,16 @@ public class CurrencyOrderBookManager {
         }
         CurrencyOrder order = orders.get(orderId);
         if (order == null) {
-            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Order not found");
+            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE,
+                    Vault.getMessage("commands.orderbook.not-found", "Order not found"));
         }
         if (order.sellerUuid().equals(buyer.getUniqueId())) {
-            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Cannot fill your own order");
+            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE,
+                    Vault.getMessage("commands.orderbook.self-fill", "Cannot fill your own order"));
         }
         if (!orders.remove(orderId, order)) {
-            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Order already filled or cancelled");
+            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE,
+                    Vault.getMessage("commands.orderbook.already-processed", "Order already filled or cancelled"));
         }
 
         // 1. Withdraw buyAmount of buyCurrency from buyer
@@ -106,8 +126,13 @@ public class CurrencyOrderBookManager {
             return dBuyer;
         }
 
+        var repo = getRepo();
+        if (repo != null) {
+            repo.deleteOrder(orderId);
+        }
+
         return new EconomyResponse(order.sellAmount(), dBuyer.balance, EconomyResponse.ResponseType.SUCCESS,
-                "Order #" + orderId + " filled");
+                Vault.getMessage("commands.orderbook.filled", "Order #%id% filled").replace("%id%", orderId));
     }
 
     public EconomyResponse cancelOrder(OfflinePlayer requester, String orderId, MultiCurrencyEconomy economy) {
@@ -116,19 +141,35 @@ public class CurrencyOrderBookManager {
         }
         CurrencyOrder order = orders.get(orderId);
         if (order == null) {
-            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Order not found");
+            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE,
+                    Vault.getMessage("commands.orderbook.not-found", "Order not found"));
         }
         if (!order.sellerUuid().equals(requester.getUniqueId())) {
-            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Only the seller can cancel this order");
+            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE,
+                    Vault.getMessage("commands.orderbook.only-seller-cancel", "Only the seller can cancel this order"));
         }
         if (!orders.remove(orderId, order)) {
-            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Order already processed");
+            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE,
+                    Vault.getMessage("commands.orderbook.already-processed", "Order already processed"));
         }
-        return economy.depositCurrencyPlayer(requester, order.sellCurrency(), order.sellAmount());
+        EconomyResponse refund = economy.depositCurrencyPlayer(requester, order.sellCurrency(), order.sellAmount());
+        if (!refund.transactionSuccess()) {
+            orders.putIfAbsent(orderId, order);
+            return refund;
+        }
+        var repo = getRepo();
+        if (repo != null) {
+            repo.deleteOrder(orderId);
+        }
+        return refund;
     }
 
     public List<CurrencyOrder> getActiveOrders() {
         return new ArrayList<>(orders.values());
+    }
+
+    public void clear() {
+        orders.clear();
     }
 
     private EconomyResponse depositToUuid(MultiCurrencyEconomy economy, UUID uuid, String currency, double amount) {
